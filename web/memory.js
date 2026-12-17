@@ -165,7 +165,9 @@ const Memory = (() => {
       stackPeak=Math.max(stackPeak,-top);
       return blocks;
     });
-    const capacity=Math.max(WINDOW,align(high+stackPeak+16,16));
+    // Three rows between the heap and stack peaks: one of heap headroom, one of
+    // stack headroom, and one that stays unmapped so the two never touch.
+    const capacity=Math.max(WINDOW,align(high+stackPeak+48,16));
     // A fixed capacity for the whole recording keeps arbitrary seeks deterministic.
     let previous=new Map();
     const states=snapshots.map((blocks,index)=>{

@@ -6,8 +6,11 @@ const ide=document.body.dataset.page==='ide';
 const esc=escapeHTML;
 const btn=(id,action,label,extra='')=>`<button class="icon ${extra}" id="${id}" title="${label}" aria-label="${label}">${icon(action,19)}</button>`;
 const langName={python:'Python',java:'Java',javascript:'JavaScript',c:'C'};
-const state={trace:null,model:null,index:0,mode:'names',selected:null,offset:0,rate:1,timer:null,
-  revision:0,running:false,link:null,examples:[],language:'python',file:'',dirty:false};
+const state={trace:null,model:null,index:0,mode:'names',selected:null,rate:1,timer:null,
+  revision:0,running:false,link:null,examples:[],language:'python',file:'',dirty:false,
+  // Canvas pan and zoom. `auto` keeps the board fitted to the surface width
+  // until the viewer zooms manually.
+  view:{x:0,y:0,z:1,auto:true}};
 $('app').innerHTML=`
 <header class="bar">
   <div class="row crumb">${brand}<i class="divider"></i><a href="${homeURL}#examples">${ide?'在线编程':'示例库'}</a><span>/</span>
@@ -61,11 +64,11 @@ $('app').innerHTML=`
         <div class="pins"><i></i><i></i></div>
       </div></div>
       <div id="outside" hidden></div>
-      <div class="bar summary"><div id="used"></div><div id="windowControls">
-        <button id="lower" aria-label="低地址" title="向低地址翻页">‹</button>
-        <select id="window" aria-label="地址窗口"></select><button id="higher" aria-label="高地址" title="向高地址翻页">›</button>
-        <button id="follow">跟随</button></div><span id="hint"></span></div>
-    </div></div>
+      <div class="bar summary"><span id="hint"></span></div>
+    </div>
+    <div class="canvasBar"><div id="used"></div><div class="zoomer" role="group" aria-label="画布缩放与定位">
+      <button id="zoomOut" title="缩小" aria-label="缩小">−</button><b id="zoom" aria-label="缩放比例">100%</b><button id="zoomIn" title="放大" aria-label="放大">+</button>
+      <button id="recenter" title="回到画布中心并适应宽度 (0)">居中</button></div></div></div>
     <div class="empty" id="empty">读取执行记录…</div>
     <div class="bar change">
       <div><b><em>${icon('spark',17)}<span id="status"></span></em><span id="event"></span></b><div id="note"></div></div>
@@ -187,7 +190,7 @@ function controls(){
 }
 function pause(){
   if(!state.timer)return;
-  clearInterval(state.timer);
+  clearTimeout(state.timer);
   state.timer=null;
   $('play').innerHTML=icon('play');
   $('play').setAttribute('aria-label','播放 (空格)');
@@ -198,17 +201,23 @@ function play(){
   if(state.index===numSteps()-1)seek(0);
   $('play').innerHTML=icon('pause');
   $('play').setAttribute('aria-label','暂停 (空格)');
-  state.timer=setInterval(()=>{
+  // A step with several arrivals takes longer to show; wait for it to finish.
+  const hold=()=>Math.max(1100/state.rate,(state.stageMs||0)+400);
+  const tick=()=>{
     seek(state.index+1);
-    if(state.index>=numSteps()-1)pause();
-  },1100/state.rate);
+    if(state.index>=numSteps()-1){pause();return}
+    state.timer=setTimeout(tick,hold());
+  };
+  state.timer=setTimeout(tick,hold());
 }
 function seek(index,stop=false){
   if(!current())return;
   if(stop)pause();
+  // One line of source can hold several changes. Walking forward one step
+  // plays them in the order memory requires instead of flashing them at once.
+  state.animate=index===state.index+1;
   state.index=Math.max(0,Math.min(numSteps()-1,index));
   if(state.selected && !current().lookup.has(state.selected))state.selected=null;
-  state.offset=null;
   if(!ide)history.replaceState(null,'','#step='+state.index);
   render();
 }
@@ -234,13 +243,13 @@ document.addEventListener('keydown',e=>{
   if(e.key===' '){e.preventDefault();$('play').click()}
 });
 
-// Render at most twelve rows. Absolute offsets stay stable as the visible window moves.
+// Columns adapt to the viewport; the number of rows follows real allocation.
 const narrow=matchMedia('(max-width:590px)');
-narrow.onchange=()=>{state.offset=null;render()};
+narrow.onchange=()=>render();
 let resizeFrame;
 window.addEventListener('resize',()=>{
   cancelAnimationFrame(resizeFrame);
-  resizeFrame=requestAnimationFrame(()=>markLine());
+  resizeFrame=requestAnimationFrame(()=>{markLine();fitView();paintView()});
 });
 const colors={stack:'栈',heap:'堆',data:'静态区',free:'空闲'};
 const shade=(part)=>{
@@ -248,7 +257,11 @@ const shade=(part)=>{
   const {kind}=part.block;
   return kind+(part.pad?' pad':part.head?' head':Math.floor(part.offset/part.size)%2?' alt':'');
 };
-const label=p=>p.label+(p.value?' '+(p.target!==null?'→ ':'')+Memory.pretty(p.value):'');
+// A reference must read the same where it is stored and on the object it
+// names, so both sides take the text from one place.
+const objectName=b=>b?.parts.find(q=>/^".*"$/.test(q.label))?.label??b?.name;
+const label=p=>p.label+(p.value?' '+(p.target!==null?'→ ':'')
+  +(p.target!==null?(objectName(current()?.objects.get(p.target))??'#'+p.value.id):Memory.pretty(p.value)):'');
 const describe=p=>[label(p),p.value?.type,range(p.start,p.size),p.size+' B'].filter(Boolean).join(' · ');
 const addressRow=i=>'<span>'+hex(i)+'</span>';
 function chosen(){
@@ -263,81 +276,176 @@ function updateMarkup(element,markup){
   else element.replaceChildren();
   rendered.set(element,markup);
 }
+// Address space of the simulated process per step, on top of what the byte
+// model writes. Each region also holds space it has already asked the system
+// for but has not written yet:
+//  - heap: one arena above the static data that only grows, in whole rows,
+//    and keeps a spare row on top the way an allocator keeps top padding;
+//  - stack: fixed at the top of the address space and growing downwards, with
+//    the next row below the deepest frame already mapped.
+// Nothing lies between the two: that unmapped gap is what keeps the heap and
+// the stack apart in a real process.
+const row=16;
+function addressSpace(model){
+  let heapHigh=0,stackLow=Infinity,heapBase=Infinity;
+  const arena=[],used=[],stack=[];
+  for(const s of model.states){
+    for(const p of s.parts){
+      if(p.block.kind==='heap'){heapHigh=Math.max(heapHigh,p.end);heapBase=Math.min(heapBase,p.start)}
+      else if(p.block.kind==='stack')stackLow=Math.min(stackLow,p.start);
+    }
+    const rows=heapHigh?Math.max(2,Math.ceil((heapHigh-heapBase)/row)+1):0;
+    arena.push(heapHigh?heapBase+rows*row:0);
+    used.push(heapHigh?heapBase+Math.ceil((heapHigh-heapBase)/row)*row:0);
+    stack.push(stackLow===Infinity?model.capacity:Math.max(0,Math.floor(stackLow/row)*row-row));
+  }
+  return {arena,used,stack,heapBase:heapBase===Infinity?0:heapBase};
+}
 function drawGrid(s){
-  const columns=narrow.matches?8:16, W=columns*12;
+  const columns=narrow.matches?8:16,model=state.model,cap=model.capacity;
+  // One cell per simulated byte address. A cell holds a written part, the
+  // region that reserved it, or nothing (unmapped).
+  const cells=new Array(cap).fill(null);
+  for(const p of s.parts)for(let a=p.start;a<p.end;a++)cells[a]=p;
+  const space=state.space,i=state.index;
+  // The heap keeps its spare row only while nobody needs that address: one row
+  // right above it always stays unmapped.
+  const arenaTop=Math.max(space.used[i],Math.min(space.arena[i],space.stack[i]-row));
+  for(let a=space.heapBase;a<arenaTop;a++)if(!cells[a])cells[a]='heap';
+  for(let a=space.stack[state.index];a<cap;a++)if(!cells[a])cells[a]='stack';
+  const rows=Math.max(1,Math.ceil(cap/columns));
+  $('columns').parentElement.style.setProperty('--cols',columns);
   if($('columns').childElementCount!==columns)
     $('columns').innerHTML=Array.from({length:columns},(_,i)=>'<span>+'+i.toString(16).toUpperCase()+'</span>').join('');
-  const model=state.model,cap=model.capacity,focus=chosen();
-  const origin=state.offset ?? Math.min(cap-W,Math.floor((focus?.start||0)/W)*W);
-  const high=origin+W;
-  const windowCount=Math.ceil(cap/W);
-  $('windowControls').hidden=cap<=W;
-  if(cap>W) {
-    const select=$('window');
-    if(select.dataset.layout!==cap+'-'+W){
-      select.dataset.layout=cap+'-'+W;
-      const offsets=Array.from({length:windowCount},(_,i)=>Math.min(i*W,cap-W));
-      select.innerHTML=offsets.map(o=>`<option value="${o}">${range(o,W)}</option>`).join('');
-    }
-    select.value=origin;
-    $('lower').disabled=!origin;
-    $('higher').disabled=high===cap;
-    $('follow').classList.toggle('accent',state.offset==null);
+  updateMarkup($('rows'),Array.from({length:rows},(_,r)=>addressRow(r*columns)).join(''));
+  const html=Array(rows).fill('');
+  const routes=[columns,0],effect=staging();
+  let reserved=0,a=0;
+  while(a<cap){
+    const c=cells[a];
+    let end=a+1;
+    while(end<cap&&end%columns&&cells[end]===c)end++;
+    const width=end-a;
+    if(typeof c==='string')reserved+=width;
+    // typeof null is "object": test for a part explicitly.
+    html[Math.floor(a/columns)]+=c&&typeof c==='object'?partChunk(c,a,width,routes,effect(c)):spaceChunk(c,a,width);
+    a=end;
   }
-  updateMarkup($('rows'),Array.from({length:12},(_,i)=>addressRow(origin+columns*i)).join(''));
-  const visible=Array(W).fill(null);
-  for(const part of s.parts){
-    if(part.start>=high)break;
-    if(part.end>origin)visible.fill(part,Math.max(0,part.start-origin),Math.min(W,part.end-origin));
-  }
-  const html=Array(12).fill('');
-  const routes=[columns,origin];
-  let i=0;
-  while(i<W){
-    const p=visible[i],start=origin+i;
-    let end=i+1;
-    while(end<W&&end%columns&&visible[end]===p)end++;
-    const width=end-i,bytes=[],name=esc(p?label(p):'空闲');
-    for(let j=i;j<end;j++){
-      const k=p?origin+j-p.start:0;
-      const value=p?.bytes?.[k];
-      const changed=p?.hot && value!=null && p.previous && value!==p.previous[k];
-      const raw=value==null?(p?'··':''):Memory.byte(value);
-      bytes.push(`<span class="cell${state.mode==='bytes'&&changed?' modified':''}" title="${hex(origin+j)} · ${name} ${raw}">${state.mode==='bytes'?raw:''}</span>`);
-    }
-    let caption='';
-    if(p && state.mode!=='bytes'){
-      caption=state.mode==='address'?hex(start)+' · '+width+' B':(p.start<start?'↳ ':'')+label(p);
-      if(state.mode==='names' && p.block.kind==='data')caption=caption.split('.').pop();
-      if(state.mode==='names' && p.head && start>p.start)caption='↳ '+p.block.name;
-      if(width<=2 && p.value)caption=state.mode==='address'?width+'B':Memory.pretty(p.value);
-    }
-    const cls=shade(p)+(p?.hot?' hot':'');
-    // A value change in byte mode doesn't move any ports or caption obstacles.
-    routes.push(start,width,caption,p?.target,p?.head && p.block.id);
-    html[Math.floor(i/columns)]+=`<button class="chunk ${cls}" data-offset="${start}" aria-label="${esc(p?describe(p):'空闲 '+range(start,width))}" style="grid-column:span ${width}">
-      ${bytes.join('')}${caption?'<b>'+esc(caption)+'</b>':''}</button>`;
-    i=end;
-  }
-  if(!grid.childElementCount)grid.replaceChildren(...html.map(()=>document.createElement('div')));
+  if(grid.childElementCount!==rows)grid.replaceChildren(...html.map(()=>document.createElement('div')));
   const focused=grid.contains(document.activeElement)?document.activeElement.dataset.offset:null;
   html.forEach((row,i)=>updateMarkup(grid.children[i],row));
-  const counts={...s.counts,free:cap-s.used};
-  const kinds=['stack','heap','data','free'].filter(k=>k!=='data'||counts[k]);
-  updateMarkup($('stats'),kinds.map(k=>`<span><i class="${k}"></i>${colors[k]} <small>${counts[k]} B</small></span>`).join(''));
-  updateMarkup($('used'),'<div class="meter">'+kinds.map(k=>`<i class="${k}" style="width:${counts[k]*100/cap}%"></i>`).join('')+'</div>模拟用量 <b>'+s.used+' / '+cap+' B</b>');
-  $('hint').textContent=state.mode==='bytes'?(model.meta.config?.endianness==='big'?'大端序':'小端序')+' · 实心橙色为变化字节 · ·· 未模拟':'每行 '+columns+' B · 按地址递增';
-  buildReferences(s,visible,origin);
+  const counts={...s.counts};
+  const kinds=['stack','heap','data'].filter(k=>counts[k]);
+  updateMarkup($('stats'),kinds.map(k=>`<span><i class="${k}"></i>${colors[k]} <small>${counts[k]} B</small></span>`).join('')
+    +'<span class="reserveKey">浅色格 = 区域已预留、尚未写入</span>');
+  updateMarkup($('used'),'<div class="meter">'+kinds.map(k=>`<i class="${k}" style="width:${counts[k]*100/cap}%"></i>`).join('')+'</div>已写入 <b>'+s.used+' B</b> · 已预留 <b>'+reserved+' B</b>');
+  $('hint').textContent=!s.used?'本步尚未写入内存':state.mode==='bytes'?
+    (model.meta.config?.endianness==='big'?'大端序':'小端序')+' · 实心橙色为变化字节 · ·· 未模拟':
+    '每格 1 B · 堆向上、栈向下 · 两区之间为未映射的空闲地址';
+  fitView();
+  paintView();
+  buildReferences(s);
   const signature=JSON.stringify(routes);
   if(signature!==routeSignature){
     routeSignature=signature;
     drawReferences();
   }else highlightReferences();
   if(focused!=null && !grid.contains(document.activeElement)){
-    (grid.querySelector('[data-offset="'+focused+'"]')||$('surface')).focus();
+    (grid.querySelector('[data-offset="'+focused+'"]')||$('surface')).focus({preventScroll:true});
+    paintView();
   }
 }
-
+// A heap object has no name of its own: variables, static fields and other
+// objects refer to it, and the same object can have several referrers or none.
+// Caption it with whichever names point at it in this step, and fall back to
+// its stable number only while nothing does. Strings read as their text.
+function objectCaption(s,block){
+  const owners=[...new Set((s.refs.get(block.id)||[]).map(p=>p.block.kind==='data'?p.label.split('.').pop()
+    :p.block.kind==='heap'?p.block.name.replace(/ #\d+$/,'')+'.'+p.label:p.label))];
+  if(!owners.length)return block.name;
+  // Same shape as every other object head: type, number, then the text.
+  const text=block.parts.find(q=>/^".*"$/.test(q.label))?.label;
+  return block.name+(text?' '+text:'')+(owners.length?' ← '+owners.slice(0,2).join(', ')+(owners.length>2?' …':''):'');
+}
+// Staged reveal for the changes of one step. A reference cannot point at an
+// object that does not exist yet, so new heap objects come first, then the
+// frames that were pushed, then the values that were written. Only the order
+// in which the final snapshot is shown is staged; nothing is invented.
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let clearStaging;
+function staging(){
+  const now=current(),before=state.model.states[state.index-1];
+  const fresh=b=>!before||!before.objects.has(b.id);
+  const groups={heap:[],frame:[],value:0};
+  if(before){
+    for(const b of now.objects.values())if(fresh(b))groups.heap.push(b.start);
+    groups.heap.sort((a,b)=>a-b);
+    const seen=new Set();
+    for(const p of now.parts){
+      if(!p.hot)continue;
+      const old=before.lookup.get(p.key),born=!old||old.start!==p.start;
+      if(p.block.kind==='stack'&&born){
+        if(!seen.has(p.block.key)){
+          seen.add(p.block.key);
+          groups.frame.push(p.block.key);
+        }
+      }else if(born||p.previous)groups.value++;
+    }
+    // The outermost new frame is pushed first.
+    groups.frame.sort((a,b)=>JSON.parse(b)[0]-JSON.parse(a)[0]);
+  }
+  const unit=.6/Math.max(state.rate,.5);
+  state.stageMs=0;
+  let effect=()=>null;
+  if(state.animate&&!reducedMotion.matches){
+    const last=(groups.heap.length+groups.frame.length)*unit+.45;
+    state.stageMs=last*1000;
+    clearTimeout(clearStaging);
+    // animationend does the same, but a hidden tab may never deliver it.
+    clearStaging=setTimeout(()=>grid.querySelectorAll('.chunk.enter,.chunk.flash')
+      .forEach(c=>c.classList.remove('enter','flash')),(last+.2)*1000);
+    effect=p=>{
+      const old=before?.lookup.get(p.key),born=!old||old.start!==p.start;
+      let slot=-1;
+      if(born&&p.block.kind==='heap')slot=groups.heap.indexOf(p.block.start);
+      else if(born&&p.block.kind==='stack')slot=groups.heap.length+groups.frame.indexOf(p.block.key);
+      if(slot>=0)return {cls:'enter',delay:slot*unit};
+      if(p.hot&&groups.value)return {cls:'flash',delay:(groups.heap.length+groups.frame.length)*unit};
+      return null;
+    };
+  }
+  state.animate=false;
+  return effect;
+}
+// Bytes the program has written: captioned, selectable and a port for wires.
+function partChunk(p,start,width,routes,fx){
+  const bytes=[],name=esc(label(p));
+  for(let j=start;j<start+width;j++){
+    const k=j-p.start,value=p.bytes?.[k];
+    const changed=p.hot && value!=null && p.previous && value!==p.previous[k];
+    const raw=value==null?'··':Memory.byte(value);
+    bytes.push(`<span class="cell${state.mode==='bytes'&&changed?' modified':''}" title="${hex(j)} · ${name} ${raw}">${state.mode==='bytes'?raw:''}</span>`);
+  }
+  let caption='';
+  if(state.mode!=='bytes'){
+    caption=state.mode==='address'?hex(start)+' · '+width+' B':label(p);
+    if(state.mode==='names' && start>p.start)caption='↳ '+caption;
+    if(state.mode==='names' && p.block.kind==='data')caption=caption.split('.').pop();
+    if(state.mode==='names' && p.head && p.block.kind==='heap')caption=objectCaption(current(),p.block);
+    if(width<=2 && p.value)caption=state.mode==='address'?width+'B':Memory.pretty(p.value);
+  }
+  // A value change in byte mode doesn't move any ports or caption obstacles.
+  routes.push(start,width,caption,p.target,p.head&&p.block.id);
+  const stagger=fx?` style="grid-column:span ${width};--delay:${fx.delay.toFixed(2)}s"`:` style="grid-column:span ${width}"`;
+  return `<button class="chunk ${shade(p)}${p.hot?' hot':''}${fx?' '+fx.cls:''}" data-offset="${start}" data-key="${esc(p.key)}" aria-label="${esc(describe(p))}"${stagger}>
+    ${bytes.join('')}${caption?'<b>'+esc(caption)+'</b>':''}</button>`;
+}
+// Space a region reserved but hasn't written, or unmapped addresses.
+function spaceChunk(region,start,width){
+  const text=region?(region==='heap'?'堆':'栈')+'已预留、尚未写入':'空闲 · 未映射';
+  return `<button class="chunk ${region?region+' reserved':'free'}"${region?' data-space="'+region+'"':''} data-offset="${start}" aria-label="${text} ${range(start,width)}" title="${text}" style="grid-column:span ${width}">
+    ${`<span class="cell"></span>`.repeat(width)}</button>`;
+}
 // Draw in grid coordinates so the overlay moves with the cells when the board scrolls.
 const grid=$('bytes');
 const outside=$('outside');
@@ -346,6 +454,11 @@ const arrows=$('arrows');
 const gridNodes=new Map();
 let routeSignature;
 $('showWires').onchange=e=>wires.classList.toggle('show-all',e.target.checked);
+// Once a change has arrived, hand its highlight back to the theme's own style.
+grid.addEventListener('animationend',e=>{
+  const node=e.target.closest('.chunk');
+  if(node&&e.animationName!=='cells-in')node.classList.remove('enter','flash');
+});
 
 // Use first appearance in the entire trace, not the current order of the wires
 // or a simulated address that can later be reused by another object.
@@ -365,70 +478,61 @@ function referenceColors(states){
   return colors;
 }
 
-function buildReferences(s,visible,origin){
+function buildReferences(s){
   gridNodes.clear();
   for(const button of grid.querySelectorAll('.chunk')){
-    const part=visible[Number(button.dataset.offset)-origin];
+    const part=s.lookup.get(button.dataset.key);
     if(!part)continue;
-    if(button.dataset.key!==part.key)button.dataset.key=part.key;
     button.classList.toggle('selected',state.selected===part.key);
     if(!gridNodes.has(part))gridNodes.set(part,[]);
     gridNodes.get(part).push(button);
   }
 
-  // A reference and its object can live in different address windows. Offer a
-  // jump in either direction instead of pointing an arrow at an unrelated cell.
-  const jumps=[];
-  for(const [id,refs] of s.refs){
-    const target=s.objects.get(id);
-    if(!target)continue;
-    const head=target.parts[0];
-    const sources=refs.filter(p=>gridNodes.has(p));
-    if(!gridNodes.has(head)){
-      if(sources.length)jumps.push([head,target.name,id]);
-    }else{
-      for(const p of refs)if(!gridNodes.has(p))jumps.push([p,p.label,id]);
-    }
-  }
-  outside.hidden=!jumps.length;
-  updateMarkup(outside,jumps.map(([p,name,id])=>
-    `<button data-start="${p.start}" data-target="${esc(id)}" title="${esc(describe(p))}">${p.start<origin?'↑':'↓'} ${esc(name)} · ${hex(p.start)}</button>`
-  ).join(''));
+  // Every allocated part is packed into the canvas now, so a reference and its
+  // target are always both present. No cross-window jumps are needed.
+  outside.hidden=true;
+  updateMarkup(outside,'');
 }
 
 // Route over the intersections of row and column gutters. A caption can span
 // several bytes, so its vertical gutters may not actually be clear.
 function routingGrid(){
-  const box=grid.getBoundingClientRect();
-  const style=getComputedStyle(grid);
+  // The board is scaled by the canvas zoom, so screen rectangles are divided
+  // back to layout pixels: the SVG overlay shares the board's coordinate system.
+  const z=state.view.z,box=grid.getBoundingClientRect(),style=getComputedStyle(grid);
   const columns=$('columns').childElementCount, rows=$('rows').childElementCount;
   const dx=parseFloat(style.columnGap), dy=parseFloat(style.rowGap);
-  const width=(box.width+dx)/columns, height=(box.height+dy)/rows;
+  const width=(box.width/z+dx)/columns, height=(box.height/z+dy)/rows;
+  const rect=el=>{
+    const r=el.getBoundingClientRect();
+    return {left:(r.left-box.left)/z,right:(r.right-box.left)/z,top:(r.top-box.top)/z,bottom:(r.bottom-box.top)/z};
+  };
   const stride=columns+1;
   const nodes=Array.from({length:stride*(rows+1)},(_,i)=>({
     x:i%stride*width-dx/2, y:Math.floor(i/stride)*height-dy/2,
     blocked:false, occupied:false, segments:0
   }));
   for(const label of grid.querySelectorAll('.chunk b')){
-    const rect=label.getBoundingClientRect();
-    const row=Math.floor((rect.top-box.top)/height);
+    const r=rect(label);
+    const row=Math.floor(r.top/height);
     for(let col=1;col<columns;col++){
       const node=nodes[row*stride+col];
       // Include the halo without double-counting the caption's inner padding.
-      if(node.x>rect.left-box.left-4 && node.x<rect.right-box.left+4)node.blocked=true;
+      if(node.x>r.left-4 && node.x<r.right+4)node.blocked=true;
     }
   }
 
   // Prefer the centre of an edge facing the other allocation. A long header
-  // may wrap onto several rows; only use its two outside edges.
-  function ports(elements,other,fan=null){
-    const first=elements[0].getBoundingClientRect();
-    const last=elements.at(-1).getBoundingClientRect();
+  // may wrap onto several rows; only use its two outside edges. `centre` is
+  // what one column off that centre costs: high for an arrow's landing spot.
+  function ports(elements,other,fan=null,centre=.35){
+    const first=rect(elements[0]), last=rect(elements.at(-1));
     const result=[];
-    for(const [rect,side] of [[first,1],[last,-1]]){
-      const row=Math.round(((side===1?rect.top:rect.bottom)-box.top+dy/2)/height);
-      const left=Math.round((rect.left-box.left)/width);
-      const right=Math.round((rect.right-box.left+dx)/width);
+    for(const [r,side] of [[first,1],[last,-1]]){
+      // The top edge is the boundary above the chunk, the bottom edge the one below.
+      const row=Math.round(((side===1?r.top:r.bottom)+dy/2)/height);
+      const left=Math.round(r.left/width);
+      const right=Math.round((r.right+dx)/width);
       const inset=right-left>1?1:0;
       let goal=(left+right)/2;
       if(fan){
@@ -439,12 +543,17 @@ function routingGrid(){
       for(let col=left+inset;col<=right-inset;col++){
         const offCentre=Math.abs(col-goal);
         const back=(other-row)*side>0;
-        result.push({index:row*stride+col,side,cost:offCentre*(fan ? 1.8 : .35)+(back?6:0)});
+        // Caption columns of the chunk itself, whichever edge is used. An arrow
+        // head is drawn inside its target, so a covered column would put it on
+        // the text: prefer a clear one.
+        const covered=nodes[Math.floor(r.top/height)*stride+col].blocked;
+        result.push({index:row*stride+col,side,covered,
+          cost:offCentre*(fan ? 1.8 : centre)+(back?6:0)+(covered&&centre>1?14:0)});
       }
     }
     return result;
   }
-  return {nodes,stride,ports,center:el=>(el.offsetLeft+el.offsetWidth/2)/width,top:el=>(el.getBoundingClientRect().top-box.top)/height};
+  return {nodes,stride,ports,center:el=>(rect(el).left+rect(el).right)/2/width,top:el=>rect(el).top/height};
 }
 
 // Each intersection keeps two best arrivals (horizontal and vertical).
@@ -482,13 +591,20 @@ function routeWire({nodes,stride},starts,ends){
     }
   }
   let best=Infinity, end, key;
-  for(const port of ends)for(const axis of [0,1]){
-    const k=port.index*2+axis;
-    const score=cost[k]+port.cost+(axis?0:turnCost);
-    // Vertical arrows must approach the chosen edge from outside the header.
-    if(axis && Math.sign(port.index-(prev[k]>>1))!==port.side)continue;
-    if(prev[k]!==-1 && score<best){best=score;end=port;key=k}
-  }
+  const arrive=vertical=>{
+    for(const port of ends)for(const axis of vertical?[1]:[0,1]){
+      const k=port.index*2+axis;
+      const score=cost[k]+port.cost+(axis?0:turnCost);
+      // A vertical arrow must come in from outside the header, through its edge.
+      if(axis && Math.sign(port.index-(prev[k]>>1))!==port.side)continue;
+      if(prev[k]!==-1 && score<best){best=score;end=port;key=k}
+    }
+  };
+  // An arrow enters its target straight through the edge, never sideways along
+  // the gutter: a sideways arrival reads as pointing at empty space. Sideways
+  // is only the last resort when captions block every straight approach.
+  arrive(true);
+  if(!end)arrive(false);
   const points=[nodes[key>>1]];
   while(prev[key]!==-1){
     const a=key>>1,b=prev[key]>>1;
@@ -507,7 +623,12 @@ function routeWire({nodes,stride},starts,ends){
 // Round only the immediate corner, keeping the long runs between cells.
 function wirePath({points,start,end}){
   const a=points[0],b=points.at(-1);
-  const sy=a.y+start.side*3,ty=b.y+end.side*3;
+  // Ports sit in the gutters around a chunk. The arrow head is carried through
+  // the gutter and into the object it names, so it lands inside that chunk and
+  // not on the one beside it. Where a caption covers that spot it only just
+  // enters, to keep the text readable.
+  const depth=end.covered?6:17;
+  const sy=a.y+start.side*3,ty=b.y+end.side*depth;
   let d=`M ${a.x} ${sy}`;
   if(points[1].y===a.y){
     const side=Math.sign(points[1].x-a.x);
@@ -544,8 +665,8 @@ function drawReferences(){
     if(!visible.length)continue;
     const {hue,marker}=state.referenceColors.get(id);
     markers.push(`<marker id="${marker}" style="--ref-hue:${hue}" markerUnits="userSpaceOnUse"
-      markerWidth="15" markerHeight="15" refX="13" refY="7.5" orient="auto">
-      <path d="M1 1 L14 7.5 L1 14 L3 7.5 Z"/>
+      markerWidth="19" markerHeight="19" refX="16.5" refY="9.5" orient="auto">
+      <path d="M1.5 1.5 L17.5 9.5 L1.5 17.5 L4 9.5 Z"/>
     </marker>`);
     const center=visible.reduce((sum,p)=>sum+layout.center(gridNodes.get(p)[0]),0)/visible.length;
     for(const [i,p] of visible.entries()){
@@ -553,7 +674,7 @@ function drawReferences(){
       const from=layout.top(sources[0]),to=layout.top(heads[0]);
       edges.push({p,id,distance:Math.abs(from-to),
         starts:layout.ports(sources,to),ends:layout.ports(heads,from,
-          visible.length>1?{center,offset:i-(visible.length-1)/2}:null)});
+          visible.length>1?{center,offset:i-(visible.length-1)/2}:null,1.2)});
     }
   }
   // Short links have less room to detour; reserve their paths first.
@@ -564,7 +685,7 @@ function drawReferences(){
     const {hue,marker}=state.referenceColors.get(id);
     return `<g class="wire" data-source="${p.start}" data-target="${esc(id)}" style="--ref-hue:${hue}">
       <path class="halo" d="${d}"/><path class="line" d="${d}" marker-end="url(#${marker})"/>
-      <circle cx="${x}" cy="${y}" r="3.5"/>
+      <circle cx="${x}" cy="${y}" r="4.5"/>
     </g>`;
   }).join('');
   highlightReferences();
@@ -579,6 +700,8 @@ function highlightReferences(){
   const id=active?.target??active?.block.id;
   const source=active?.target!=null?active:null;
   const valid=id!=null&&s.objects.has(id);
+  // A click pins the details, but only hover or keyboard focus reveals a wire.
+  const highlight=valid && !!part;
   if(valid)grid.style.setProperty('--ref-hue',state.referenceColors.get(id).hue);
   else grid.style.removeProperty('--ref-hue');
   for(const [p,nodes] of gridNodes){
@@ -586,8 +709,6 @@ function highlightReferences(){
     for(const node of nodes)node.classList.toggle('linked',linked);
   }
   for(const node of outside.children)node.classList.toggle('linked',valid&&id===node.dataset.target);
-  // A click pins the details, but only hover or keyboard focus reveals a wire.
-  const highlight=valid && !!part;
   wires.classList.toggle('highlight',highlight);
   for(const line of wires.children){
     const linked=highlight&&id===line.dataset.target&&(!source||source.start===Number(line.dataset.source));
@@ -630,7 +751,6 @@ function inspect(part) {
   pause();
   const opening=$('details').hidden;
   state.selected=part?.key||null;
-  state.offset=null;
   $('details').hidden=false;
   render();
   if(opening)$('close').focus();
@@ -642,6 +762,10 @@ $('bytes').onclick=e=>{
   const offset=Number(cell.dataset.offset),s=current();
   const part=s.parts.find(p=>p.start<=offset&&p.end>offset);
   if(part){inspect(part);return}
+  if(cell.dataset.space){
+    toast((cell.dataset.space==='heap'?'堆':'栈')+'已预留、尚未写入 '+range(offset,cell.querySelectorAll('.cell').length));
+    return;
+  }
   const left=s.parts.filter(p=>p.end<=offset).at(-1)?.end||0;
   const right=s.parts.find(p=>p.start>offset)?.start??state.model.capacity;
   toast('空闲区间 '+range(left,right-left)+' · '+(right-left)+' B');
@@ -655,16 +779,137 @@ function closeDetails(){
   state.selected=null;
   $('details').hidden=true;
   render();
-  (selected?.isConnected?selected:$('range')).focus();
+  (selected?.isConnected?selected:$('range')).focus({preventScroll:true});
+  paintView();
 }
 $('close').onclick=closeDetails;
 $('details').onkeydown=e=>{if(e.key==='Escape')closeDetails()};
 $('range').onclick=()=>inspect(chosen());
-$('window').onchange=()=>{state.offset=Number($('window').value);render()};
-for(const [id,d] of [['lower',-1],['higher',1]])$(id).onclick=()=>{
-  $('window').selectedIndex+=d;$('window').onchange();
+
+// The surface is an infinite plane of free memory cells and the board is placed
+// by a transform rather than by scrolling. Panning therefore works whether or
+// not the allocated bytes overflow the viewport.
+const surface=$('surface'),board=surface.querySelector('.board');
+const zoomLimits=[.5,3];
+// The board edge may travel to the far edge of the surface, but at least this
+// much of it must stay in view so it can always be dragged back.
+const keepVisible=80;
+function paintView(){
+  const {width,height}=surface.getBoundingClientRect(),{x,y,z}=state.view;
+  const reach=(size,viewport)=>Math.max(0,(size*z+viewport)/2-keepVisible);
+  board.style.setProperty('--x',Math.max(-reach(board.offsetWidth,width),Math.min(reach(board.offsetWidth,width),x))+'px');
+  board.style.setProperty('--y',Math.max(-reach(board.offsetHeight,height),Math.min(reach(board.offsetHeight,height),y))+'px');
+  board.style.setProperty('--z',z);
+  $('zoom').textContent=Math.round(z*100)+'%';
+  // overflow:hidden is still a scroll container: focusing a cell must not shift it.
+  surface.scrollLeft=surface.scrollTop=0;
+  if(!width||surface.hidden)return;
+  const style=getComputedStyle(grid),cell=parseFloat(style.gridTemplateColumns);
+  const px=(cell+parseFloat(style.columnGap))*z,py=(cell+parseFloat(style.rowGap))*z;
+  // Free background cells sit exactly under the allocated ones, so an allocated
+  // byte reads as a dyed cell of the same grid instead of a box drawn on top.
+  const g=grid.getBoundingClientRect(),s=surface.getBoundingClientRect();
+  surface.style.setProperty('--pitch-x',px+'px');
+  surface.style.setProperty('--pitch-y',py+'px');
+  surface.style.setProperty('--grid-x',(((g.left-s.left)%px)+px)%px+'px');
+  surface.style.setProperty('--grid-y',(((g.top-s.top)%py)+py)%py+'px');
+}
+// Until the viewer positions the canvas by hand, fit the board to the surface
+// width and show its top: memory reads from low addresses down, so the rest is
+// what dragging reveals.
+function fitView(){
+  const width=surface.clientWidth;
+  if(!width)return;
+  if(state.view.auto){
+    const z=Math.max(zoomLimits[0],Math.min(1,(width-16)/board.offsetWidth));
+    Object.assign(state.view,{z,y:Math.max(0,(board.offsetHeight*z-surface.clientHeight)/2)});
+  }
+  paintView();
+}
+// Keep the point under the pointer fixed while the scale changes.
+function zoomView(factor,cx,cy){
+  const box=surface.getBoundingClientRect(),view=state.view;
+  const px=(cx??box.left+box.width/2)-box.left-box.width/2;
+  const py=(cy??box.top+box.height/2)-box.top-box.height/2;
+  const z=Math.max(zoomLimits[0],Math.min(zoomLimits[1],view.z*factor));
+  const ratio=z/view.z;
+  Object.assign(view,{x:px+(view.x-px)*ratio,y:py+(view.y-py)*ratio,z});
+  paintView();
+}
+function resetView(){
+  Object.assign(state.view,{x:0,y:0,auto:true});
+  fitView();
+}
+
+let drag=null,lastDragEnd=0;
+surface.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+});
+surface.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  // A click still opens a cell: panning starts only after a real movement.
+  if(!drag.on){
+    if(Math.hypot(dx,dy)<4)return;
+    drag.on=true;
+    state.view.auto=false;
+    drag.vx=state.view.x;
+    drag.vy=state.view.y;
+    // Capture is best effort: a pointer that is already gone must not break panning.
+    try {surface.setPointerCapture(e.pointerId)} catch {}
+    surface.classList.add('dragging');
+  }
+  state.view.x=drag.vx+dx;
+  state.view.y=drag.vy+dy;
+  paintView();
+});
+const endDrag=e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(drag.on)lastDragEnd=performance.now();
+  drag=null;
+  surface.classList.remove('dragging');
+  if(surface.hasPointerCapture?.(e.pointerId))surface.releasePointerCapture(e.pointerId);
 };
-$('follow').onclick=()=>{state.offset=null;render()};
+surface.addEventListener('pointerup',endDrag);
+surface.addEventListener('pointercancel',endDrag);
+// The browser follows a mouse drag with a click on whatever ended up under the
+// pointer. Swallow only that one, within a short window; keyboard clicks (detail
+// 0) and later clicks must go through.
+surface.addEventListener('click',e=>{
+  if(lastDragEnd && e.detail!==0 && performance.now()-lastDragEnd<400){
+    e.stopPropagation();
+    e.preventDefault();
+    lastDragEnd=0;
+  }
+},true);
+
+surface.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const unit=e.deltaMode===1?16:e.deltaMode===2?100:1;
+  if(e.ctrlKey||e.metaKey)zoomView(Math.exp(-e.deltaY*unit*.002),e.clientX,e.clientY);
+  else{state.view.auto=false;state.view.x-=e.deltaX*unit;state.view.y-=e.deltaY*unit;paintView()}
+},{passive:false});
+$('zoomIn').onclick=()=>{state.view.auto=false;zoomView(1.25)};
+$('zoomOut').onclick=()=>{state.view.auto=false;zoomView(.8)};
+$('recenter').onclick=resetView;
+surface.addEventListener('dblclick',e=>{if(!e.target.closest('.chunk'))resetView()});
+// Only when the surface itself has focus; a focused cell keeps the arrow keys
+// for stepping.
+surface.addEventListener('keydown',e=>{
+  if(e.target!==surface)return;
+  const step={ArrowLeft:[-40,0],ArrowRight:[40,0],ArrowUp:[0,-40],ArrowDown:[0,40]}[e.key];
+  if(step){e.preventDefault();state.view.auto=false;state.view.x+=step[0];state.view.y+=step[1];paintView()}
+  else if(e.key==='0'||e.key==='Home'){e.preventDefault();resetView()}
+});
+// Cell size differs per theme, so the background grid must follow a switch.
+// A theme switch, a opened details panel or a step can still resize the surface
+// or the board after the observers below run, so re-align on layout as well:
+// the background is derived from measured positions, never from assumptions.
+new MutationObserver(()=>requestAnimationFrame(()=>{fitView();paintView()}))
+  .observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+new ResizeObserver(()=>{fitView();paintView()}).observe(surface);
+new ResizeObserver(paintView).observe(board);
 
 function render(){
   controls();
@@ -711,7 +956,8 @@ function clearTrace(text){
   arrows.replaceChildren();
   updateMarkup(outside,'');
   grid.replaceChildren();
-  Object.assign(state,{model:null,trace:null,selected:null,index:0,offset:null,link:null});
+  Object.assign(state,{model:null,trace:null,selected:null,index:0,link:null,
+    view:{x:0,y:0,z:1,auto:true}});
   $('ticks').replaceChildren();
   $('empty').textContent=text;
   $('details').hidden=true;
@@ -722,8 +968,10 @@ function loadTrace(trace,index=0,link=null) {
   colors.data=model.meta.language==='python'?'全局区':model.meta.language==='javascript'?'全局环境':'静态区';
   routeSignature=undefined;
   state.referenceColors=referenceColors(model.states);
+  state.space=addressSpace(model);
   pause();
-  Object.assign(state,{trace,model,selected:null,link,offset:null,dirty:false,
+  Object.assign(state,{trace,model,selected:null,link,dirty:false,
+    view:{x:0,y:0,z:1,auto:true},
     index:Math.min(Math.max(0,index),trace.steps.length-1)});
   const m=model.meta,language=m.language;
   if(!ide) {

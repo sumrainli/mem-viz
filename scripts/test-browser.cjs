@@ -69,14 +69,34 @@ async function test(){
     await page.click('#prev');
     await page.setViewportSize({width:390,height:844});
     await page.waitForSelector('#codebox',{state:'hidden'});
-    assert.equal(await page.locator('#bytes .cell').count(),96);
+    // The grid is the whole simulated address space: every written byte has a
+    // cell, and so has every reserved or unmapped address.
+    assert.equal(await page.locator('#bytes .cell').count(),model.capacity);
+    assert.equal(await page.locator('#bytes .chunk:not(.free):not(.reserved) .cell').count(),snapshot.used);
     await page.click('#foldCode');
     assert.equal(await page.getAttribute('#foldCode','aria-expanded'),'true');
     assert.equal(await page.textContent('#step'),String(index+1));
     await page.setViewportSize({width:1280,height:900});
-    await page.waitForFunction(()=>document.querySelectorAll('#bytes .cell').length===192);
+    await page.waitForFunction(n=>document.querySelectorAll('#bytes .chunk:not(.free):not(.reserved) .cell').length===n,snapshot.used);
     await page.uncheck('#showWires');
     assert.equal(await page.locator('#wires .wire:visible').count(),0);
+    // Panning is a transform on the board, so it works even though the
+    // allocated bytes fit inside the surface and nothing overflows.
+    const box=await page.locator('#surface').boundingBox();
+    const centre={x:box.x+box.width/2,y:box.y+box.height/2};
+    await page.mouse.move(centre.x,centre.y);
+    await page.mouse.down();
+    await page.mouse.move(centre.x+60,centre.y+40,{steps:4});
+    await page.mouse.up();
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.board')).getPropertyValue('--x').trim()),'60px');
+    assert.equal(await page.locator('#bytes .chunk.selected').count(),0);
+    await page.click('#recenter');
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.board')).getPropertyValue('--y').trim()),'0px');
+    const fitted=parseFloat(await page.textContent('#zoom'));
+    await page.click('#zoomIn');
+    // The label is rounded to whole percent, so compare with one percent of slack.
+    assert.ok(Math.abs(parseFloat(await page.textContent('#zoom'))-fitted*1.25)<=1);
+    await page.click('#recenter');
     assert.deepEqual(errors,[]);
     console.log('OK: offline viewer keeps three modes, reference switch, alias hover and theme changes');
 
