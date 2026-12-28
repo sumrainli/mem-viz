@@ -23,13 +23,18 @@ import com.sun.jdi.StringReference;
 import com.sun.jdi.ThreadReference;
 import com.sun.jdi.Value;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -38,26 +43,73 @@ import java.util.Set;
  */
 public class Snapshotter {
 
-    private static final int MAX_OBJECTS = 200;
+    static final int MAX_OBJECTS = 200;
     private static final int MAX_ARRAY = 100;
     private static final int MAX_FIELDS = 40;
 
     private final boolean verbose;
+    private final Set<String> pendingClasses = new LinkedHashSet<>();
+    private final Set<ReferenceType> userTypes = new LinkedHashSet<>();
 
     public Snapshotter(boolean verbose) {
         this.verbose = verbose;
+    }
+
+    public Snapshotter(boolean verbose, Path classesDir) throws IOException {
+        this(verbose);
+        // Only consider classes emitted by this single-file compilation.
+        try (var files = Files.list(classesDir)) {
+            files.map(p -> p.getFileName().toString()).filter(n -> n.endsWith(".class"))
+                    .map(n -> n.substring(0, n.length() - 6)).sorted().forEach(pendingClasses::add);
+        }
+    }
+
+    private void discoverTypes(ReferenceType mainRt) {
+        if (mainRt == null) return;
+        userTypes.add(mainRt);
+        pendingClasses.remove(mainRt.name());
+        // classesByName observes prepared classes without loading them. This
+        // also finds a class used only by getstatic/putstatic (never on stack).
+        pendingClasses.removeIf(name -> {
+            for (ReferenceType rt : mainRt.virtualMachine().classesByName(name)) {
+                if (rt.isPrepared() && Objects.equals(rt.classLoader(), mainRt.classLoader())) {
+                    userTypes.add(rt);
+                    return true;
+                }
+            }
+            return false;
+        });
     }
 
     private void skipped(int step, String location, Exception error) {
         if (verbose) System.err.printf("[trace] step=%d skipped %s: %s%n", step, location, error);
     }
 
+    // Reserve each id before emitting a ref. The budget includes queued objects
+    // as well as expanded ones, so every published ref has a target this step.
+    private static final class ObjectQueue {
+        final Set<Long> admitted = new HashSet<>();
+        final Deque<ObjectReference> pending = new ArrayDeque<>();
+        boolean omitted;
+
+        Val value(Value value) {
+            if (value instanceof ObjectReference o && !admitted.contains(o.uniqueID())) {
+                if (admitted.size() >= MAX_OBJECTS) {
+                    omitted = true;
+                    return Val.primitive("omitted", "…");
+                }
+                admitted.add(o.uniqueID());
+                pending.add(o);
+            }
+            return toVal(value);
+        }
+    }
+
     public Snapshot capture(ThreadReference thread, ReferenceType mainRt, int step) throws IncompatibleThreadStateException {
         Snapshot snap = new Snapshot();
         List<StackFrame> frames = thread.frames();
-        List<ObjectReference> roots = new ArrayList<>();
-        Set<ReferenceType> userTypes = new LinkedHashSet<>();
-        if (mainRt != null && !isJdk(mainRt.name())) userTypes.add(mainRt);
+        ObjectQueue objects = new ObjectQueue();
+        discoverTypes(mainRt);
 
         for (int i = 0; i < frames.size(); i++) {
             StackFrame frame = frames.get(i);
@@ -68,7 +120,8 @@ public class Snapshotter {
                 snap.cls = simple(declaring.name());
                 snap.method = loc.method().name();
             }
-            if (!isJdk(declaring.name())) userTypes.add(declaring);
+            if (!isJdk(declaring.name()) && mainRt != null
+                    && Objects.equals(declaring.classLoader(), mainRt.classLoader())) userTypes.add(declaring);
 
             List<LocalVar> locals = new ArrayList<>();
             try {
@@ -76,8 +129,7 @@ public class Snapshotter {
                 Map<LocalVariable, Value> values = frame.getValues(vars);
                 for (LocalVariable v : vars) {
                     Value val = values.get(v);
-                    locals.add(new LocalVar(v.name(), toVal(val)));
-                    if (val instanceof ObjectReference o) roots.add(o);
+                    locals.add(new LocalVar(v.name(), objects.value(val)));
                 }
             } catch (AbsentInformationException e) {
                 skipped(step, loc + " locals", e);
@@ -85,8 +137,7 @@ public class Snapshotter {
             try {
                 ObjectReference th = frame.thisObject();
                 if (th != null) {
-                    locals.add(0, new LocalVar("this", toVal(th)));
-                    roots.add(th);
+                    locals.add(0, new LocalVar("this", objects.value(th)));
                 }
             } catch (Exception e) {
                 skipped(step, loc + " this", e);
@@ -94,13 +145,13 @@ public class Snapshotter {
             snap.frames.add(new FrameInfo(simple(declaring.name()), loc.method().name(), loc.lineNumber(), locals));
         }
 
+        // Keep class identity across returns, but always re-read field values.
         for (ReferenceType rt : userTypes) {
             for (Field f : rt.fields()) {
                 if (!f.isStatic() || f.isSynthetic()) continue;
                 try {
                     Value v = rt.getValue(f);
-                    snap.statics.put(simple(rt.name()) + "." + f.name(), toVal(v));
-                    if (v instanceof ObjectReference o) roots.add(o);
+                    snap.statics.put(simple(rt.name()) + "." + f.name(), objects.value(v));
                 } catch (Exception e) {
                     skipped(step, rt.name() + "." + f.name(), e);
                 }
@@ -108,11 +159,9 @@ public class Snapshotter {
         }
 
         LinkedHashMap<String, HeapObj> heap = new LinkedHashMap<>();
-        Deque<ObjectReference> queue = new ArrayDeque<>(roots);
-        while (!queue.isEmpty() && heap.size() < MAX_OBJECTS) {
-            ObjectReference o = queue.poll();
+        while (!objects.pending.isEmpty()) {
+            ObjectReference o = objects.pending.remove();
             String id = String.valueOf(o.uniqueID());
-            if (heap.containsKey(id)) continue;
             ReferenceType rt = o.referenceType();
             String typeName = simple(rt.name());
 
@@ -134,8 +183,7 @@ public class Snapshotter {
                 List<Val> els = new ArrayList<>(n);
                 for (int i = 0; i < n; i++) {
                     Value ev = vals.get(i);
-                    els.add(toVal(ev));
-                    if (ev instanceof ObjectReference eo) queue.add(eo);
+                    els.add(objects.value(ev));
                 }
                 heap.put(id, HeapObj.array(id, typeName, els, total));
                 continue;
@@ -148,8 +196,7 @@ public class Snapshotter {
                     if (fields.size() >= MAX_FIELDS) break;
                     try {
                         Value fv = o.getValue(f);
-                        fields.add(new LocalVar(f.name(), toVal(fv)));
-                        if (fv instanceof ObjectReference fo) queue.add(fo);
+                        fields.add(new LocalVar(f.name(), objects.value(fv)));
                     } catch (Exception e) {
                         skipped(step, typeName + "#" + id + "." + f.name(), e);
                     }
@@ -158,6 +205,7 @@ public class Snapshotter {
             heap.put(id, HeapObj.object(id, typeName, fields));
         }
         snap.heap = heap;
+        snap.objectsOmitted = objects.omitted;
         return snap;
     }
 

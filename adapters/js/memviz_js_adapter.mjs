@@ -12,8 +12,8 @@
 //
 // Basic limits: single CommonJS-style script, main thread, line-level stepping;
 // functions are shown as heap objects (closure environments are engine-internal
-// and not inspectable through the standard inspector protocol); Map keys are
-// stringified; getter properties are skipped; module-scope values become the
+// and not inspectable through the standard inspector protocol); Map object keys
+// use logical IDs; getter properties are skipped; module-scope values become the
 // GLOBAL region (statics), values inside functions are locals.
 
 import { spawn, execFileSync } from 'node:child_process';
@@ -55,13 +55,40 @@ const HELPER_SOURCE = `(function () {
   if (globalThis.__memviz && globalThis.__memviz.encode) return globalThis.__memviz;
   var objIds = new WeakMap();
   var strIds = new Map();
+  var nativeTypes = globalThis.process.getBuiltinModule?.('node:util')?.types;
+  function isProxy(v) { return nativeTypes && nativeTypes.isProxy(v); }
   var nextId = 1;
   function alloc() { return String(nextId++); }
   function getId(o) { var id = objIds.get(o); if (!id) { id = alloc(); objIds.set(o, id); } return id; }
   function getStrId(s) { var id = strIds.get(s); if (!id) { id = alloc(); strIds.set(s, id); } return id; }
-  var MAX = 200;
-  function encodeRoot(root) {
-    var records = Object.create(null), order = [];
+  function keyLabel(k) {
+    // Never coerce an object key: toString/valueOf can run arbitrary user code.
+    var t = typeof k;
+    if (t === 'string') return k.startsWith('[') ? '[' + k : k;
+    if (k === null) return '[null]';
+    if (t === 'object' || t === 'function') return '[' + t + '#' + getId(k) + ']';
+    if (t === 'symbol') return '[symbol#' + getStrId(k) + ']';
+    return '[' + t + ':' + String(k) + ']';
+  }
+  function ownString(v, k, fallback) {
+    if (!v || isProxy(v)) return fallback;
+    var d = Object.getOwnPropertyDescriptor(v, k);
+    return d && typeof d.value === 'string' ? d.value : fallback;
+  }
+  // All locals and globals at the same pause share one budget. The records
+  // contain only encoded data, never strong references to the observed objects.
+  var MAX = 200, currentPause, records, order;
+  function encodeRoot(root, pause) {
+    if (pause !== currentPause) {
+      currentPause = pause;
+      records = Object.create(null);
+      order = [];
+    }
+    var start = order.length, omitted = false;
+    function omit() {
+      omitted = true;
+      return { kind: 'primitive', type: 'omitted', value: '…' };
+    }
     function ref(type, id, display) {
       var r = { kind: 'ref', type: type, id: id };
       if (display !== undefined) r.display = display;
@@ -81,16 +108,28 @@ const HELPER_SOURCE = `(function () {
       if (t === 'string') {
         var sid = getStrId(v);
         if (!records[sid]) {
+          if (order.length >= MAX) return omit();
           records[sid] = { id: sid, type: 'string', kind: 'string', display: JSON.stringify(v) };
           order.push(sid);
         }
         return ref('string', sid, JSON.stringify(v));
       }
+      // Reflection on a Proxy (including instanceof) can execute its traps.
+      // Retain identity for aliases, without inspecting its target or handler.
+      if (isProxy(v)) {
+        var pid = getId(v);
+        if (!records[pid]) {
+          if (order.length >= MAX) return omit();
+          records[pid] = { id: pid, type: 'Proxy', kind: 'object', fields: [] };
+          order.push(pid);
+        }
+        return ref('Proxy', pid);
+      }
       if (t === 'function') {
         var fid = getId(v);
-        if (records[fid]) return ref('function', fid, (v.name || 'anonymous') + '()');
-        if (order.length >= MAX) return { kind: 'primitive', type: 'function', value: '<' + (v.name || 'fn') + '>' };
-        var fname = v.name || 'anonymous';
+        var fname = ownString(v, 'name', 'anonymous') || 'anonymous';
+        if (records[fid]) return ref('function', fid, fname + '()');
+        if (order.length >= MAX) return omit();
         records[fid] = { id: fid, type: 'function ' + fname, kind: 'object', fields: [] };
         order.push(fid);
         try {
@@ -104,7 +143,7 @@ const HELPER_SOURCE = `(function () {
       if (t === 'object') {
         var oid = getId(v);
         if (records[oid]) return ref(records[oid].kind === 'array' ? 'Array' : records[oid].type, oid);
-        if (order.length >= MAX) return { kind: 'primitive', type: 'object', value: '…' };
+        if (order.length >= MAX) return omit();
         if (Array.isArray(v)) {
           var arr = { id: oid, type: 'Array', kind: 'array', length: v.length, elements: [] };
           records[oid] = arr; order.push(oid);
@@ -118,46 +157,56 @@ const HELPER_SOURCE = `(function () {
           }
           return ref('Array', oid);
         }
-        if (v instanceof Set) {
-          var sr = { id: oid, type: 'Set', kind: 'set', length: v.size, elements: [] };
+        if (nativeTypes ? nativeTypes.isSet(v) : v instanceof Set) {
+          var size = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get.call(v);
+          var sr = { id: oid, type: 'Set', kind: 'set', length: size, elements: [] };
           records[oid] = sr; order.push(oid);
           var si = 0;
-          for (var se of v) { if (si++ < 100) sr.elements.push(enc(se)); }
+          for (var se of Set.prototype.values.call(v)) {
+            if (si++ >= 100) break;
+            sr.elements.push(enc(se));
+          }
           return ref('Set', oid);
         }
-        if (v instanceof Map) {
+        if (nativeTypes ? nativeTypes.isMap(v) : v instanceof Map) {
           var mr = { id: oid, type: 'Map', kind: 'object', fields: [] };
           records[oid] = mr; order.push(oid);
           var mi = 0;
-          for (var entry of v) {
+          for (var entry of Map.prototype.entries.call(v)) {
             if (mi++ >= 40) break;
-            mr.fields.push({ name: String(entry[0]), value: enc(entry[1]) });
+            mr.fields.push({ name: keyLabel(entry[0]), value: enc(entry[1]) });
           }
           return ref('Map', oid);
         }
-        if (v instanceof Date) {
+        if (nativeTypes ? nativeTypes.isDate(v) : v instanceof Date) {
           records[oid] = { id: oid, type: 'Date', kind: 'object', fields: [] };
           order.push(oid);
-          return ref('Date', oid, isNaN(v.getTime()) ? 'Invalid Date' : v.toISOString());
+          return ref('Date', oid, isNaN(Date.prototype.getTime.call(v)) ? 'Invalid Date' : Date.prototype.toISOString.call(v));
         }
-        if (v instanceof RegExp) {
+        if (nativeTypes ? nativeTypes.isRegExp(v) : v instanceof RegExp) {
           records[oid] = { id: oid, type: 'RegExp', kind: 'object', fields: [] };
           order.push(oid);
-          return ref('RegExp', oid, String(v));
+          var source = Object.getOwnPropertyDescriptor(RegExp.prototype, 'source').get.call(v);
+          var flags = '';
+          for (var pair of [['hasIndices','d'],['global','g'],['ignoreCase','i'],['multiline','m'],
+                            ['dotAll','s'],['unicode','u'],['unicodeSets','v'],['sticky','y']]) {
+            var prop = Object.getOwnPropertyDescriptor(RegExp.prototype, pair[0]);
+            if (prop && prop.get.call(v)) flags += pair[1];
+          }
+          return ref('RegExp', oid, '/' + source + '/' + flags);
         }
-        if (v instanceof Error) {
-          var en = v.name || 'Error';
+        if (nativeTypes ? nativeTypes.isNativeError(v) : v instanceof Error) {
+          var en = ownString(v, 'name', ownString(Object.getPrototypeOf(v), 'name', 'Error'));
           var er = { id: oid, type: en, kind: 'object', fields: [] };
           records[oid] = er; order.push(oid);
-          er.fields.push({ name: 'message', value: enc(v.message) });
+          er.fields.push({ name: 'message', value: enc(ownString(v, 'message', '')) });
           return ref(en, oid);
         }
         var typeName = 'Object';
         try {
           var proto = Object.getPrototypeOf(v);
-          var ctor = proto && Object.getOwnPropertyDescriptor(proto, 'constructor');
-          var cname = ctor && ctor.value && Object.getOwnPropertyDescriptor(ctor.value, 'name');
-          if (cname && typeof cname.value === 'string') typeName = cname.value;
+          var ctor = proto && !isProxy(proto) && Object.getOwnPropertyDescriptor(proto, 'constructor');
+          if (ctor && typeof ctor.value === 'function') typeName = ownString(ctor.value, 'name', typeName);
         } catch (e) {}
         var obj = { id: oid, type: typeName, kind: 'object', fields: [] };
         records[oid] = obj; order.push(oid);
@@ -174,8 +223,14 @@ const HELPER_SOURCE = `(function () {
       }
       return { kind: 'primitive', type: t, value: String(v) };
     }
-    var value = enc(root);
-    return { value: value, heap: order.map(function (id) { return records[id]; }) };
+    try {
+      var value = enc(root);
+      return { value: value, omitted: omitted, heap: order.slice(start).map(function (id) { return records[id]; }) };
+    } catch (err) {
+      // A skipped root must not leave behind ids which were never sent to CDP.
+      while (order.length > start) delete records[order.pop()];
+      throw err;
+    }
   }
   globalThis.__memviz = { encode: encodeRoot };
   return globalThis.__memviz;
@@ -321,7 +376,7 @@ async function injectHelper() {
   boxObjectId = ev.result && ev.result.objectId;
 }
 
-async function encodeRemote(remote, heapMap) {
+async function encodeRemote(remote, ctx) {
   if (!remote) return { kind: 'null' };
   if (remote.type === 'undefined') return { kind: 'primitive', type: 'undefined', value: 'undefined' };
   if (remote.subtype === 'null') return { kind: 'null' };
@@ -334,16 +389,15 @@ async function encodeRemote(remote, heapMap) {
     const val = (remote.unserializableValue || remote.description || '0').replace(/n$/, '');
     return { kind: 'primitive', type: 'bigint', value: val };
   }
-  let enc;
-  if (remote.type === 'string') {
-    enc = await callOnBox('function(v){ return globalThis.__memviz.encode(v); }', [{ value: remote.value }]);
-  } else if (remote.objectId) {
-    enc = await callOnBox('function(v){ return globalThis.__memviz.encode(v); }', [{ objectId: remote.objectId }]);
-  } else {
+  if (remote.type !== 'string' && !remote.objectId) {
     return { kind: 'primitive', type: remote.type || 'unknown', value: remote.description || '' };
   }
+  const arg = remote.type === 'string' ? {value:remote.value} : {objectId:remote.objectId};
+  const enc = await callOnBox('function(v,pause){ return globalThis.__memviz.encode(v,pause); }',
+    [arg, {value:ctx.pause}]);
   if (!enc) return { kind: 'null' };
-  for (const rec of enc.heap || []) heapMap[rec.id] = rec;
+  if (enc.omitted) ctx.objectsOmitted = true;
+  for (const rec of enc.heap) ctx.heap.push(rec);
   return enc.value;
 }
 
@@ -355,10 +409,11 @@ async function scopeVariables(scopeObjectId) {
 const SKIP_LOCAL_NAMES = new Set(['this', 'arguments', 'exports', 'require', 'module', '__filename', '__dirname']);
 const MODULE_SKIP = new Set(['exports', 'require', 'module', '__filename', '__dirname', 'arguments', 'this']);
 
+let pauseId = 0;
 async function snapshot(paused) {
   const userFrames = paused.callFrames.filter((f) => scriptIds.has(f.location.scriptId));
   if (!userFrames.length) return null;
-  const heapMap = {};
+  const ctx = {pause:++pauseId, heap:[], objectsOmitted:false};
   const frames = [];
   const statics = {};
 
@@ -403,7 +458,7 @@ async function snapshot(paused) {
       // module-scope function declarations are code, not data bindings in the GLOBAL region
       if (isModule && prop.value.type === 'function') continue;
       let val;
-      try { val = await encodeRemote(prop.value, heapMap); } catch { continue; }
+      try { val = await encodeRemote(prop.value, ctx); } catch { continue; }
       seen.add(name);
       if (isModule) statics[name] = val;
       else locals.push({ name, value: val });
@@ -415,8 +470,8 @@ async function snapshot(paused) {
       locals,
     });
   }
-  const heap = Object.values(heapMap).sort((a, b) => Number(a.id) - Number(b.id));
-  return { frames, heap, statics, userFrames };
+  const heap = ctx.heap.sort((a, b) => Number(a.id) - Number(b.id));
+  return { frames, heap, statics, objectsOmitted:ctx.objectsOmitted };
 }
 
 // ---------------------------------------------------------------- diff
@@ -474,7 +529,10 @@ function diff(prev, cur) {
   const curIds = new Set(cur.heap.map((o) => o.id));
   for (const o of cur.heap) {
     const p = prevHeap.get(o.id);
-    if (!p) { evs.push(ev('new', '创建 ' + o.type + ' #' + o.id, { id: o.id })); continue; }
+    if (!p) {
+      if (!prev.objectsOmitted) evs.push(ev('new', '创建 ' + o.type + ' #' + o.id, { id: o.id }));
+      continue;
+    }
     if (o.fields && p.fields) {
       const oldFields = new Map(p.fields.map((f) => [f.name, f.value]));
       const newNames = new Set();
@@ -513,7 +571,7 @@ function diff(prev, cur) {
     }
   }
   for (const [id, o] of prevHeap) {
-    if (!curIds.has(id)) evs.push(ev('gc', '对象 ' + o.type + ' #' + id + ' 不再可达（可被回收）', { id }));
+    if (!cur.objectsOmitted && !curIds.has(id)) evs.push(ev('gc', '对象 ' + o.type + ' #' + id + ' 不再可达（可被回收）', { id }));
   }
   for (const [name, val] of Object.entries(cur.statics || {})) {
     const old = (prev.statics || {})[name];
@@ -571,6 +629,11 @@ try {
         }
         const cur = { index: steps.length, line, cls: snap.frames[0].class, method: snap.frames[0].method,
           frames: snap.frames, heap: snap.heap, statics: snap.statics };
+        if (snap.objectsOmitted) {
+          cur.objectsOmitted = true;
+          truncated = true;
+          truncationReason = 'max-objects';
+        }
         cur.events = diff(prev, cur);
         steps.push(cur);
         if (args.verbose) {
@@ -600,7 +663,7 @@ if (steps.length === 0) {
   console.error(msg);
   process.exit(1);
 }
-if (timedOut) { truncated = true; truncationReason = truncationReason || 'timeout'; }
+if (timedOut) { truncated = true; truncationReason = 'timeout'; }
 
 function detectPageSize() {
   try {

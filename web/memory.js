@@ -67,6 +67,11 @@ const Memory = (() => {
   function create(trace) {
     if (!trace?.meta || !Array.isArray(trace.steps) || !trace.steps.length) throw Error('没有可回放的执行步骤');
     const {meta,steps} = trace, c = meta.config || {};
+    if (meta.source != null && typeof meta.source !== 'string') throw Error('追踪源码格式无效');
+    if (steps.some(s => !s || typeof s !== 'object' || Array.isArray(s) ||
+        (s.events != null && (!Array.isArray(s.events) || s.events.some(e => !e || typeof e !== 'object'))))) {
+      throw Error('追踪步骤格式无效');
+    }
     const refSize = length(c.referenceBytes,8), alignment = length(c.objectAlignment,8);
     const width = v => v?.kind === 'primitive' ?
       length(c.typeBytes?.[v.type],length(types[v.type],refSize)) : refSize;

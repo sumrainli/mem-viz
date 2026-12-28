@@ -32,6 +32,22 @@ import time
 import types
 import weakref
 from datetime import datetime, timezone
+from itertools import islice
+
+
+# isinstance(value, ...) and inspect.is* may consult a user-defined
+# value.__class__. Inspect the actual type and its built-in descriptors instead.
+ROUTINES = (types.FunctionType, types.MethodType, types.BuiltinFunctionType,
+            types.MethodDescriptorType, types.WrapperDescriptorType,
+            types.MethodWrapperType, types.ClassMethodDescriptorType)
+
+
+def _type_name(value):
+    return type.__dict__["__name__"].__get__(type(value))
+
+
+def _class_dict(cls):
+    return type.__dict__["__dict__"].__get__(cls)
 
 
 def detect_page_size():
@@ -133,6 +149,7 @@ class PythonTracer:
         self.steps: list[dict] = []
         self.truncated = False
         self.truncation_reason: str | None = None
+        self._objects_omitted = False
         self.next_oid = 1
         self.weak_ids: dict[int, tuple[weakref.ref, str]] = {}
         # Lists and dicts cannot be weakly referenced. Keep only integer
@@ -165,12 +182,12 @@ class PythonTracer:
         # Reserve brackets for typed keys, escaping collisions in string keys.
         if type(key) is str:
             return '\\' + key if key.startswith(('[', '\\')) else key
-        if key is None or type(key) in (int, float, bool, bytes):
-            return f'[{type(key).__name__}:{key!r}]'
-        return f'[{type(key).__name__}#{self._oid(key)}]'
+        if key is None or any(type(key) is t for t in (int, float, bool, bytes)):
+            return f'[{_type_name(key)}:{key!r}]'
+        return f'[{_type_name(key)}#{self._oid(key)}]'
 
     def _primitive(self, v: object) -> dict | None:
-        if isinstance(v, bool):
+        if type(v) is bool:
             return {"kind": "primitive", "type": "bool", "value": "True" if v else "False"}
         if type(v) is int:
             return {"kind": "primitive", "type": "int", "value": str(v)}
@@ -180,47 +197,48 @@ class PythonTracer:
 
     @staticmethod
     def _instance_attrs(v: object) -> list[tuple[str, object]] | None:
-        """Instance attributes from __dict__ plus declared __slots__ (excluding dunders)."""
+        """Read only the actual instance dictionary and native slot storage."""
         out: list[tuple[str, object]] = []
         seen: set[str] = set()
-        try:
-            for name, val in vars(v).items():
-                if name.startswith("__"):
-                    continue
-                out.append((name, val))
-                seen.add(name)
-        except TypeError:
-            pass
-        has_slots = False
-        for cls in getattr(type(v), "__mro__", ()):
-            slots = cls.__dict__.get("__slots__")
-            if not slots:
+        has_storage = False
+        for cls in type.__dict__["__mro__"].__get__(type(v)):
+            namespace = _class_dict(cls)
+            storage = namespace.get("__dict__")
+            if type(storage) is types.GetSetDescriptorType:
+                attrs = storage.__get__(v)
+                if type(attrs) is dict:
+                    has_storage = True
+                    for name, val in attrs.items():
+                        if type(name) is str and not name.startswith("__") and name not in seen:
+                            out.append((name, val))
+                            seen.add(name)
+            if "__slots__" not in namespace:
                 continue
-            has_slots = True
-            if isinstance(slots, str):
-                slots = (slots,)
-            for name in slots:
-                if name in ("__dict__", "__weakref__") or name in seen or name.startswith("__"):
+            has_storage = True
+            for name, slot in namespace.items():
+                if type(slot) is not types.MemberDescriptorType or name in seen or name.startswith("__"):
                     continue
                 try:
-                    out.append((name, getattr(v, name)))
+                    out.append((name, slot.__get__(v)))
                     seen.add(name)
-                except Exception:
+                except AttributeError:  # not initialized yet
                     pass
-        if not out and not has_slots and not hasattr(v, "__dict__"):
-            return None
-        return out
+        return out if has_storage else None
 
     def _is_closure(self, v: object) -> bool:
-        return inspect.isfunction(v) and bool(getattr(v, "__closure__", None))
+        return type(v) is types.FunctionType and bool(v.__closure__)
 
     def _is_ordinary_value(self, v: object) -> bool:
         """Module globals / locals filter: skip modules, classes, and non-closure routines."""
-        if inspect.ismodule(v) or inspect.isclass(v):
+        if issubclass(type(v), (types.ModuleType, type)):
             return False
-        if inspect.isroutine(v):
+        if issubclass(type(v), ROUTINES):
             return self._is_closure(v)
         return True
+
+    def _omitted(self) -> dict:
+        self._objects_omitted = True
+        return {"kind": "primitive", "type": "omitted", "value": "…"}
 
     def _encode(self, v: object, heap: dict[str, dict]) -> dict:
         if v is None:
@@ -229,63 +247,67 @@ class PythonTracer:
         if prim is not None:
             return prim
 
-        if isinstance(v, str):
+        cls = type(v)
+        if issubclass(cls, str):
             oid = self._oid(v)
+            display = json.dumps(str.__str__(v), ensure_ascii=False)
             if oid not in heap:
                 if len(heap) >= self.max_objects:
-                    return {"kind": "primitive", "type": "str", "value": "…"}
+                    return self._omitted()
                 heap[oid] = {
                     "id": oid,
                     "type": "str",
                     "kind": "string",
-                    "display": json.dumps(v, ensure_ascii=False),
+                    "display": display,
                 }
             return {"kind": "ref", "type": "str", "id": oid,
-                    "display": json.dumps(v, ensure_ascii=False)}
+                    "display": display}
 
-        if isinstance(v, (list, tuple)):
+        if issubclass(cls, (list, tuple)):
+            base = list if issubclass(cls, list) else tuple
             oid = self._oid(v)
             if oid not in heap:
                 if len(heap) >= self.max_objects:
-                    return {"kind": "primitive", "type": type(v).__name__, "value": "…"}
-                rec = {"id": oid, "type": type(v).__name__, "kind": "array",
-                       "length": len(v), "elements": []}
+                    return self._omitted()
+                rec = {"id": oid, "type": _type_name(v), "kind": "array",
+                       "length": base.__len__(v), "elements": []}
                 heap[oid] = rec
-                rec["elements"] = [self._encode(e, heap) for e in v[:100]]
-            return {"kind": "ref", "type": type(v).__name__, "id": oid}
+                rec["elements"] = [self._encode(e, heap) for e in base.__getitem__(v, slice(100))]
+            return {"kind": "ref", "type": _type_name(v), "id": oid}
 
-        if isinstance(v, (set, frozenset)):
+        if issubclass(cls, (set, frozenset)):
+            base = set if issubclass(cls, set) else frozenset
             oid = self._oid(v)
             if oid not in heap:
                 if len(heap) >= self.max_objects:
-                    return {"kind": "primitive", "type": type(v).__name__, "value": "…"}
-                rec = {"id": oid, "type": type(v).__name__, "kind": "set",
-                       "length": len(v), "elements": []}
+                    return self._omitted()
+                rec = {"id": oid, "type": _type_name(v), "kind": "set",
+                       "length": base.__len__(v), "elements": []}
                 heap[oid] = rec
                 # sets are unordered: sort by a stable key so step-to-step diffs stay readable
-                ordered = sorted(v, key=lambda x: (type(x).__name__, self._key_label(x)))
+                ordered = sorted(base.__iter__(v), key=lambda x: (_type_name(x), self._key_label(x)))
                 rec["elements"] = [self._encode(e, heap) for e in ordered[:100]]
-            return {"kind": "ref", "type": type(v).__name__, "id": oid}
+            return {"kind": "ref", "type": _type_name(v), "id": oid}
 
-        if isinstance(v, dict):
+        if issubclass(cls, dict):
             oid = self._oid(v)
             if oid not in heap:
                 if len(heap) >= self.max_objects:
-                    return {"kind": "primitive", "type": "dict", "value": "…"}
+                    return self._omitted()
                 rec = {"id": oid, "type": "dict", "kind": "object", "fields": []}
                 heap[oid] = rec
-                for k, val in list(v.items())[:40]:
+                for k, val in islice(dict.items(v), 40):
                     rec["fields"].append({"name": self._key_label(k), "value": self._encode(val, heap)})
             return {"kind": "ref", "type": "dict", "id": oid}
 
         # closures: a function object with __closure__ cells becomes a heap object whose
         # fields are the free variables (shared cell storage), not a plain opaque function.
-        if inspect.isfunction(v) and getattr(v, "__closure__", None):
+        if self._is_closure(v):
             oid = self._oid(v)
             ftype = "function " + v.__name__
             if oid not in heap:
                 if len(heap) >= self.max_objects:
-                    return {"kind": "primitive", "type": "function", "value": "<" + v.__name__ + ">"}
+                    return self._omitted()
                 rec = {"id": oid, "type": ftype, "kind": "object", "fields": []}
                 heap[oid] = rec
                 for name, cell in zip(v.__code__.co_freevars, v.__closure__ or ()):
@@ -296,9 +318,8 @@ class PythonTracer:
                     rec["fields"].append({"name": "cell " + name, "value": self._encode(val, heap)})
             return {"kind": "ref", "type": "function", "id": oid, "display": v.__name__ + "()"}
 
-        if inspect.ismodule(v) or inspect.isclass(v) or inspect.isroutine(v):
-            return {"kind": "primitive", "type": type(v).__name__,
-                    "value": "<" + type(v).__name__ + ">"}
+        if not self._is_ordinary_value(v):
+            return {"kind": "primitive", "type": _type_name(v), "value": "<" + _type_name(v) + ">"}
 
         # user-defined instance: __dict__ attrs + __slots__ attrs
         attrs = self._instance_attrs(v)
@@ -306,16 +327,16 @@ class PythonTracer:
             oid = self._oid(v)
             if oid not in heap:
                 if len(heap) >= self.max_objects:
-                    return {"kind": "primitive", "type": type(v).__name__, "value": "…"}
-                rec = {"id": oid, "type": type(v).__name__, "kind": "object", "fields": []}
+                    return self._omitted()
+                rec = {"id": oid, "type": _type_name(v), "kind": "object", "fields": []}
                 heap[oid] = rec
                 for name, val in attrs[:40]:
                     rec["fields"].append({"name": name, "value": self._encode(val, heap)})
-            return {"kind": "ref", "type": type(v).__name__, "id": oid}
+            return {"kind": "ref", "type": _type_name(v), "id": oid}
 
         # fallback: keep the program runnable / trace readable
-        text = '<' + type(v).__name__ + '>'
-        return {"kind": "primitive", "type": type(v).__name__, "value": text}
+        text = '<' + _type_name(v) + '>'
+        return {"kind": "primitive", "type": _type_name(v), "value": text}
 
     # ------------------------------------------------------------ snapshots
 
@@ -342,6 +363,7 @@ class PythonTracer:
         return out
 
     def _snapshot(self, frame) -> tuple[list[dict], list[dict], dict, list[int]]:
+        self._objects_omitted = False
         self.weak_ids = {k: v for k, v in self.weak_ids.items() if v[0]() is not None}
         self.current_ids = {}
         heap: dict[str, dict] = {}
@@ -365,16 +387,16 @@ class PythonTracer:
         for name, val in g.items():
             if name.startswith("__") and name.endswith("__"):
                 continue
-            if inspect.isclass(val):
+            if issubclass(type(val), type):
                 # User-defined class data attributes -> static zone as "Class.attr".
-                if getattr(val, "__module__", "") != "__main__":
+                namespace = _class_dict(val)
+                if namespace.get("__module__") != "__main__":
                     continue
-                for cname, cval in vars(val).items():
+                for cname, cval in namespace.items():
                     if cname.startswith("__"):
                         continue
-                    if (inspect.isroutine(cval) or inspect.isclass(cval) or inspect.ismodule(cval)
-                            or isinstance(cval, (property, staticmethod, classmethod,
-                                                 types.MemberDescriptorType, types.GetSetDescriptorType))):
+                    if issubclass(type(cval), (ROUTINES, type, types.ModuleType, property, staticmethod,
+                                               classmethod, types.MemberDescriptorType, types.GetSetDescriptorType)):
                         continue
                     statics[f"{name}.{cname}"] = self._encode(cval, heap)
                 continue
@@ -455,6 +477,8 @@ class PythonTracer:
         for o in cur["heap"]:
             p = prev_heap.get(o["id"])
             if p is None:
+                if prev.get("objectsOmitted"):
+                    continue
                 evs.append(self._ev("new", f'创建 {o["type"]} #{o["id"]}', id=o["id"]))
                 continue
             if o.get("fields") is not None and p.get("fields") is not None:
@@ -503,7 +527,7 @@ class PythonTracer:
 
         live_ids = {x["id"] for x in cur["heap"]}
         for oid, o in prev_heap.items():
-            if oid not in live_ids:
+            if not cur.get("objectsOmitted") and oid not in live_ids:
                 evs.append(self._ev("gc", f'对象 {o["type"]} #{oid} 不再可达（可被回收）', id=oid))
 
         old_statics = prev.get("statics", {})
@@ -548,6 +572,10 @@ class PythonTracer:
             "heap": heap,
             "statics": statics,
         }
+        if self._objects_omitted:
+            cur["objectsOmitted"] = True
+            self.truncated = True
+            self.truncation_reason = "max-objects"
         cur["index"] = len(self.steps)
         cur["events"] = self._diff(prev, cur, self._prev_frame_ids, frame_ids)
         self._prev_frame_ids = frame_ids
@@ -619,13 +647,21 @@ class PythonTracer:
         if can_alarm:
             old_handler = signal.signal(signal.SIGALRM, self._alarm)
             signal.setitimer(signal.ITIMER_REAL, self.timeout)
+        exit_code = 0
         sys.settrace(self._trace)
         try:
             exec(code, glb)
         except StopTrace:
             pass
-        except SystemExit:
-            pass
+        except SystemExit as exc:
+            sys.settrace(None)
+            if isinstance(exc.code, int):
+                exit_code = int(exc.code)
+                if exit_code:
+                    print(f"目标程序退出码 {exit_code}", file=sys.stderr)
+            elif exc.code is not None:
+                exit_code = 1
+                print(exc.code, file=sys.stderr)
         except BaseException as exc:
             sys.settrace(None)
             if can_alarm:
@@ -662,6 +698,8 @@ class PythonTracer:
         }
         if self.truncation_reason == 'timeout':
             meta['timeoutSeconds'] = self.timeout
+        if self.truncation_reason not in ('max-steps', 'timeout'):
+            meta['exitCode'] = exit_code
         return {"meta": meta, "steps": self.steps}
 
 
@@ -685,6 +723,11 @@ def main() -> None:
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(trace, fh, ensure_ascii=False, separators=(",", ":"))
+    exit_code = trace["meta"].get("exitCode", 0)
+    if exit_code:
+        # Preserve the full target exit code in the trace even when the host
+        # would wrap it to zero (for example, exit 256 on POSIX).
+        raise SystemExit(exit_code if 0 < exit_code <= 255 else 1)
     print(f'traced {trace["meta"]["mainClass"]}: {trace["meta"]["stepCount"]} steps'
           + (" (truncated)" if trace["meta"]["truncated"] else ""), file=sys.stderr)
 

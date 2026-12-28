@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import Memory from '../web/memory.js';
-import { previews } from './previews.mjs';
+import { previews, checkPreview } from './previews.mjs';
 import { preview } from '../viewer/template.mjs';
 
 const load = name => JSON.parse(readFileSync(new URL('../out/'+name,import.meta.url),'utf8'));
@@ -14,7 +14,10 @@ for (const name of Object.keys(previews)) {
     for (const p of parts) {
       assert(p.size>0 && p.start>=end && p.end<=capacity, name+' allocation bounds');
       if (p.bytes) assert.equal(p.bytes.length,p.size);
-      if (p.target!==null) assert(refs.get(p.target).includes(p));
+      if (p.target!==null) {
+        assert(refs.get(p.target).includes(p));
+        assert(objects.has(p.target), name+' unresolved reference #'+p.target);
+      }
       end=p.end;
     }
     for(const o of objects.values()){
@@ -80,6 +83,10 @@ assert.deepEqual([...states[0].parts[0].bytes],[255,255,255,255,255,255,255,254]
 const trace=load('trace.json');
 trace.meta.source='</script><script>test</script> $&';
 const html=preview(trace);
+checkPreview('preview.html',trace,html.replace(/\n/g,'\r\n'));
+for(const stale of [html.replace('<style>', '<style>/* stale */'), html.replace('id="zoomIn"', 'id="oldZoom"')]) {
+  assert.throws(()=>checkPreview('preview.html',trace,stale),/preview\.html is stale/);
+}
 assert(!html.includes(trace.meta.source));
 assert.equal(JSON.parse(html.match(/<script id="trace-data"[^>]*>(.*?)<\/script>/s)[1]).meta.source,trace.meta.source);
 console.log('OK:',steps,'steps, bounds, sizes, writes, references, reuse, encoding and embedding');

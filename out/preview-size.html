@@ -469,7 +469,6 @@ summary::-webkit-details-marker {display:none}
   .timeline #rate {grid-column:3;grid-row:2}
 }
 @media (pointer:coarse) {
-  .surface {touch-action:pan-y}
   .themes button,#modes button,.timeline .icon,.keys .icon,.console button,
   #example,#language,#rate,summary,.partRow,.refs button,#outside button,.zoomer>* {min-height:44px;min-width:44px}
   .zoomer #recenter {min-width:56px}
@@ -497,7 +496,7 @@ summary::-webkit-details-marker {display:none}
 </head>
 <body class="workspace" data-page="viewer">
   <div id="app"></div>
-  <script id="trace-data" type="application/json">{"meta":{"mainClass":"SizeDemo","language":"java","adapter":"java-jdi","regions":[{"slot":"stack","kind":"frames","tag":"STACK","name":"线程栈","cols":3},{"slot":"heap","kind":"objects","tag":"HEAP","name":"堆","cols":4},{"slot":"static","kind":"bindings","tag":"META","name":"元空间","cols":1}],"stepCount":14,"truncated":false,"exitCode":0,"source":"class Point {\r\n    int x;\r\n    int y;\r\n    long id;\r\n    boolean visible;\r\n}\r\n\r\npublic class SizeDemo {\r\n    static long totalBytes = 0L;\r\n\r\n    public static void main(String[] args) {\r\n        int count = 2;\r\n        long big = 123456789L;\r\n        double ratio = 0.75;\r\n        boolean flag = true;\r\n        Point p = new Point();\r\n        p.x = 3;\r\n        p.y = 4;\r\n        p.id = 99L;\r\n        p.visible = true;\r\n        totalBytes = big;\r\n        System.out.println(count + \" \" + ratio + \" \" + flag + \" \" + p.x + \" \" + p.id + \" \" + totalBytes);\r\n    }\r\n}\r\n","generatedAt":"2026-12-16T13:08:51.812331300Z","memory":{"maxBytes":8568963072,"source":"JVM 最大堆 -Xmx（MaxHeapSize）"},"config":{"cellBytes":4096,"cellUnit":"页","pageBytes":4096,"arch":"64","compressedOops":true,"compressedClassPointers":true,"objectAlignment":8,"frameHeaderBytes":8,"referenceBytes":4,"klassBytes":4,"markWordBytes":8,"objectHeaderBytes":12,"arrayHeaderBytes":16}},"steps":[{"index":0,"line":12,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":12,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"start","text":"进入 main 方法"}]},{"index":1,"line":13,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":13,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 count = 2","frame":0,"name":"count","to":"2"}]},{"index":2,"line":14,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":14,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 big = 123456789","frame":0,"name":"big","to":"123456789"}]},{"index":3,"line":15,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":15,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 ratio = 0.75","frame":0,"name":"ratio","to":"0.75"}]},{"index":4,"line":16,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":16,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 flag = true","frame":0,"name":"flag","to":"true"}]},{"index":5,"line":1,"cls":"Point","method":"\u003cinit>","frames":[{"class":"Point","method":"\u003cinit>","line":1,"locals":[{"name":"this","value":{"kind":"ref","type":"Point","id":"54"}}]},{"class":"SizeDemo","method":"main","line":16,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"heap":[{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]},{"id":"50","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"call","text":"调用 构造方法 Point()","frame":0},{"type":"new","text":"创建 Point #54","id":"54"}]},{"index":6,"line":16,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":16,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"return","text":"返回 main()"}]},{"index":7,"line":17,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":17,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"54"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 p = Point #54","frame":0,"name":"p","to":"Point #54"}]},{"index":8,"line":18,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":18,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"54"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #54.x: 0 → 3","id":"54","field":"x","from":"0","to":"3"}]},{"index":9,"line":19,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":19,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"54"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #54.y: 0 → 4","id":"54","field":"y","from":"0","to":"4"}]},{"index":10,"line":20,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":20,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"54"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #54.id: 0 → 99","id":"54","field":"id","from":"0","to":"99"}]},{"index":11,"line":21,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":21,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"54"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #54.visible: false → true","id":"54","field":"visible","from":"false","to":"true"}]},{"index":12,"line":22,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":22,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"54"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"123456789"}},"events":[{"type":"static","text":"SizeDemo.totalBytes: 0 → 123456789","name":"SizeDemo.totalBytes","from":"0","to":"123456789"}]},{"index":13,"line":23,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":23,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"50"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"54"}}]}],"heap":[{"id":"50","type":"String[]","kind":"array","elements":[],"length":0},{"id":"54","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"123456789"}},"events":[{"type":"step","text":"到达第 23 行（main）"}]}]}</script>
+  <script id="trace-data" type="application/json">{"meta":{"mainClass":"SizeDemo","language":"java","adapter":"java-jdi","regions":[{"slot":"stack","kind":"frames","tag":"STACK","name":"线程栈","cols":3},{"slot":"heap","kind":"objects","tag":"HEAP","name":"堆","cols":4},{"slot":"static","kind":"bindings","tag":"META","name":"元空间","cols":1}],"stepCount":14,"truncated":false,"exitCode":0,"source":"class Point {\r\n    int x;\r\n    int y;\r\n    long id;\r\n    boolean visible;\r\n}\r\n\r\npublic class SizeDemo {\r\n    static long totalBytes = 0L;\r\n\r\n    public static void main(String[] args) {\r\n        int count = 2;\r\n        long big = 123456789L;\r\n        double ratio = 0.75;\r\n        boolean flag = true;\r\n        Point p = new Point();\r\n        p.x = 3;\r\n        p.y = 4;\r\n        p.id = 99L;\r\n        p.visible = true;\r\n        totalBytes = big;\r\n        System.out.println(count + \" \" + ratio + \" \" + flag + \" \" + p.x + \" \" + p.id + \" \" + totalBytes);\r\n    }\r\n}\r\n","generatedAt":"2026-12-26T18:36:57.749508300Z","memory":{"maxBytes":8568963072,"source":"JVM 最大堆 -Xmx（MaxHeapSize）"},"config":{"cellBytes":4096,"cellUnit":"页","pageBytes":4096,"arch":"64","compressedOops":true,"compressedClassPointers":true,"objectAlignment":8,"frameHeaderBytes":8,"referenceBytes":4,"klassBytes":4,"markWordBytes":8,"objectHeaderBytes":12,"arrayHeaderBytes":16}},"steps":[{"index":0,"line":12,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":12,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"start","text":"进入 main 方法"}]},{"index":1,"line":13,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":13,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 count = 2","frame":0,"name":"count","to":"2"}]},{"index":2,"line":14,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":14,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 big = 123456789","frame":0,"name":"big","to":"123456789"}]},{"index":3,"line":15,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":15,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 ratio = 0.75","frame":0,"name":"ratio","to":"0.75"}]},{"index":4,"line":16,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":16,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 flag = true","frame":0,"name":"flag","to":"true"}]},{"index":5,"line":1,"cls":"Point","method":"\u003cinit>","frames":[{"class":"Point","method":"\u003cinit>","line":1,"locals":[{"name":"this","value":{"kind":"ref","type":"Point","id":"55"}}]},{"class":"SizeDemo","method":"main","line":16,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"heap":[{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]},{"id":"51","type":"String[]","kind":"array","elements":[],"length":0}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"call","text":"调用 构造方法 Point()","frame":0},{"type":"new","text":"创建 Point #55","id":"55"}]},{"index":6,"line":16,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":16,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"return","text":"返回 main()"}]},{"index":7,"line":17,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":17,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"55"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"local","text":"新变量 p = Point #55","frame":0,"name":"p","to":"Point #55"}]},{"index":8,"line":18,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":18,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"55"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"0"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #55.x: 0 → 3","id":"55","field":"x","from":"0","to":"3"}]},{"index":9,"line":19,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":19,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"55"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"0"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #55.y: 0 → 4","id":"55","field":"y","from":"0","to":"4"}]},{"index":10,"line":20,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":20,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"55"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"false"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #55.id: 0 → 99","id":"55","field":"id","from":"0","to":"99"}]},{"index":11,"line":21,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":21,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"55"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"0"}},"events":[{"type":"field","text":"Point #55.visible: false → true","id":"55","field":"visible","from":"false","to":"true"}]},{"index":12,"line":22,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":22,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"55"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"123456789"}},"events":[{"type":"static","text":"SizeDemo.totalBytes: 0 → 123456789","name":"SizeDemo.totalBytes","from":"0","to":"123456789"}]},{"index":13,"line":23,"cls":"SizeDemo","method":"main","frames":[{"class":"SizeDemo","method":"main","line":23,"locals":[{"name":"args","value":{"kind":"ref","type":"String[]","id":"51"}},{"name":"count","value":{"kind":"primitive","type":"int","value":"2"}},{"name":"big","value":{"kind":"primitive","type":"long","value":"123456789"}},{"name":"ratio","value":{"kind":"primitive","type":"double","value":"0.75"}},{"name":"flag","value":{"kind":"primitive","type":"boolean","value":"true"}},{"name":"p","value":{"kind":"ref","type":"Point","id":"55"}}]}],"heap":[{"id":"51","type":"String[]","kind":"array","elements":[],"length":0},{"id":"55","type":"Point","kind":"object","fields":[{"name":"x","value":{"kind":"primitive","type":"int","value":"3"}},{"name":"y","value":{"kind":"primitive","type":"int","value":"4"}},{"name":"id","value":{"kind":"primitive","type":"long","value":"99"}},{"name":"visible","value":{"kind":"primitive","type":"boolean","value":"true"}}]}],"statics":{"SizeDemo.totalBytes":{"kind":"primitive","type":"long","value":"123456789"}},"events":[{"type":"step","text":"到达第 23 行（main）"}]}]}</script>
   <script>'use strict';
 const $ = id => document.getElementById(id);
 const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, c =>
@@ -619,6 +618,11 @@ const Memory = (() => {
   function create(trace) {
     if (!trace?.meta || !Array.isArray(trace.steps) || !trace.steps.length) throw Error('没有可回放的执行步骤');
     const {meta,steps} = trace, c = meta.config || {};
+    if (meta.source != null && typeof meta.source !== 'string') throw Error('追踪源码格式无效');
+    if (steps.some(s => !s || typeof s !== 'object' || Array.isArray(s) ||
+        (s.events != null && (!Array.isArray(s.events) || s.events.some(e => !e || typeof e !== 'object'))))) {
+      throw Error('追踪步骤格式无效');
+    }
     const refSize = length(c.referenceBytes,8), alignment = length(c.objectAlignment,8);
     const width = v => v?.kind === 'primitive' ?
       length(c.typeBytes?.[v.type],length(types[v.type],refSize)) : refSize;
@@ -952,6 +956,10 @@ function controls(){
   $('share').disabled=!state.link;
   $('download').hidden=!state.link;
   if(state.link)$('download').href=state.link;
+  else {
+    $('download').removeAttribute('href');
+    $('share').removeAttribute('title');
+  }
   $('save').disabled=!n;
   $('range').disabled=!n;
 }
@@ -1027,7 +1035,11 @@ const shade=(part)=>{
 // A reference must read the same where it is stored and on the object it
 // names, so both sides take the text from one place.
 const objectName=b=>b?.parts.find(q=>/^".*"$/.test(q.label))?.label??b?.name;
-const label=p=>p.label+(p.value?' '+(p.target!==null?'→ ':'')
+// Only shorten a qualified binding name. Decimal points and punctuation
+// inside the displayed value or string are part of that value.
+const bindingName=p=>p.block.kind==='data' && typeof p.label==='string' && ['java','python'].includes(state.model.meta.language)
+  ?p.label.replace(/^[^.]+\.([^.]+)$/,'$1'):p.label;
+const label=(p,name=p.label)=>name+(p.value?' '+(p.target!==null?'→ ':'')
   +(p.target!==null?(objectName(current()?.objects.get(p.target))??'#'+p.value.id):Memory.pretty(p.value)):'');
 const describe=p=>[label(p),p.value?.type,range(p.start,p.size),p.size+' B'].filter(Boolean).join(' · ');
 const addressRow=i=>'<span>'+hex(i)+'</span>';
@@ -1080,6 +1092,9 @@ function drawGrid(s){
   const arenaTop=Math.max(space.used[i],Math.min(space.arena[i],space.stack[i]-row));
   for(let a=space.heapBase;a<arenaTop;a++)if(!cells[a])cells[a]='heap';
   for(let a=space.stack[state.index];a<cap;a++)if(!cells[a])cells[a]='stack';
+  // Hit testing uses the same classifications as rendering and accounting.
+  // Keep this array only for the displayed step.
+  state.cells=cells;
   const rows=Math.max(1,Math.ceil(cap/columns));
   $('columns').parentElement.style.setProperty('--cols',columns);
   if($('columns').childElementCount!==columns)
@@ -1127,7 +1142,7 @@ function drawGrid(s){
 // Caption it with whichever names point at it in this step, and fall back to
 // its stable number only while nothing does. Strings read as their text.
 function objectCaption(s,block){
-  const owners=[...new Set((s.refs.get(block.id)||[]).map(p=>p.block.kind==='data'?p.label.split('.').pop()
+  const owners=[...new Set((s.refs.get(block.id)||[]).map(p=>p.block.kind==='data'?bindingName(p)
     :p.block.kind==='heap'?p.block.name.replace(/ #\d+$/,'')+'.'+p.label:p.label))];
   if(!owners.length)return block.name;
   // Same shape as every other object head: type, number, then the text.
@@ -1195,9 +1210,8 @@ function partChunk(p,start,width,routes,fx){
   }
   let caption='';
   if(state.mode!=='bytes'){
-    caption=state.mode==='address'?hex(start)+' · '+width+' B':label(p);
+    caption=state.mode==='address'?hex(start)+' · '+width+' B':label(p,bindingName(p));
     if(state.mode==='names' && start>p.start)caption='↳ '+caption;
-    if(state.mode==='names' && p.block.kind==='data')caption=caption.split('.').pop();
     if(state.mode==='names' && p.head && p.block.kind==='heap')caption=objectCaption(current(),p.block);
     if(width<=2 && p.value)caption=state.mode==='address'?width+'B':Memory.pretty(p.value);
   }
@@ -1526,16 +1540,13 @@ function inspect(part) {
 $('bytes').onclick=e=>{
   const cell=e.target.closest('[data-offset]');
   if(!cell)return;
-  const offset=Number(cell.dataset.offset),s=current();
-  const part=s.parts.find(p=>p.start<=offset&&p.end>offset);
-  if(part){inspect(part);return}
-  if(cell.dataset.space){
-    toast((cell.dataset.space==='heap'?'堆':'栈')+'已预留、尚未写入 '+range(offset,cell.querySelectorAll('.cell').length));
-    return;
-  }
-  const left=s.parts.filter(p=>p.end<=offset).at(-1)?.end||0;
-  const right=s.parts.find(p=>p.start>offset)?.start??state.model.capacity;
-  toast('空闲区间 '+range(left,right-left)+' · '+(right-left)+' B');
+  const offset=Number(cell.dataset.offset),cells=state.cells,region=cells[offset];
+  if(region && typeof region==='object'){inspect(region);return}
+  let left=offset,right=offset+1;
+  while(left>0 && cells[left-1]===region)left--;
+  while(right<cells.length && cells[right]===region)right++;
+  const text=region?colors[region]+'已预留、尚未写入':'空闲区间';
+  toast(text+' '+range(left,right-left)+' · '+(right-left)+' B');
 };
 $('detail').onclick=e=>{
   const b=e.target.closest('[data-start]');
@@ -1600,7 +1611,7 @@ function zoomView(factor,cx,cy){
   const py=(cy??box.top+box.height/2)-box.top-box.height/2;
   const z=Math.max(zoomLimits[0],Math.min(zoomLimits[1],view.z*factor));
   const ratio=z/view.z;
-  Object.assign(view,{x:px+(view.x-px)*ratio,y:py+(view.y-py)*ratio,z});
+  Object.assign(view,{auto:false,x:px+(view.x-px)*ratio,y:py+(view.y-py)*ratio,z});
   paintView();
 }
 function resetView(){
@@ -1608,10 +1619,11 @@ function resetView(){
   fitView();
 }
 
-let drag=null,lastDragEnd=0;
+let drag=null,handledPointer=0;
 surface.addEventListener('pointerdown',e=>{
-  if(e.pointerType==='mouse'&&e.button!==0)return;
-  drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+  if(!e.isPrimary || (e.pointerType==='mouse'&&e.button!==0))return;
+  handledPointer=0;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,started:performance.now()};
 });
 surface.addEventListener('pointermove',e=>{
   if(!drag||e.pointerId!==drag.id)return;
@@ -1633,21 +1645,25 @@ surface.addEventListener('pointermove',e=>{
 });
 const endDrag=e=>{
   if(!drag||e.pointerId!==drag.id)return;
-  if(drag.on)lastDragEnd=performance.now();
+  // A browser may suppress the first compatibility click after a touch pan.
+  // Activate a short, stationary tap directly. Never activate on cancel.
+  const tap=e.type==='pointerup' && e.pointerType==='touch' && !drag.on &&
+    performance.now()-drag.started<500 && e.target.closest('.chunk');
+  if(drag.on||tap)handledPointer=performance.now();
   drag=null;
   surface.classList.remove('dragging');
   if(surface.hasPointerCapture?.(e.pointerId))surface.releasePointerCapture(e.pointerId);
+  if(tap)tap.click();
 };
 surface.addEventListener('pointerup',endDrag);
 surface.addEventListener('pointercancel',endDrag);
-// The browser follows a mouse drag with a click on whatever ended up under the
-// pointer. Swallow only that one, within a short window; keyboard clicks (detail
-// 0) and later clicks must go through.
+// Suppress the compatibility click for this gesture only. A new pointerdown
+// resets the guard. Keyboard and programmatic clicks have detail 0.
 surface.addEventListener('click',e=>{
-  if(lastDragEnd && e.detail!==0 && performance.now()-lastDragEnd<400){
+  if(handledPointer && e.detail!==0 && performance.now()-handledPointer<400){
     e.stopPropagation();
     e.preventDefault();
-    lastDragEnd=0;
+    handledPointer=0;
   }
 },true);
 
@@ -1657,8 +1673,8 @@ surface.addEventListener('wheel',e=>{
   if(e.ctrlKey||e.metaKey)zoomView(Math.exp(-e.deltaY*unit*.002),e.clientX,e.clientY);
   else{state.view.auto=false;state.view.x-=e.deltaX*unit;state.view.y-=e.deltaY*unit;paintView()}
 },{passive:false});
-$('zoomIn').onclick=()=>{state.view.auto=false;zoomView(1.25)};
-$('zoomOut').onclick=()=>{state.view.auto=false;zoomView(.8)};
+$('zoomIn').onclick=()=>zoomView(1.25);
+$('zoomOut').onclick=()=>zoomView(.8);
 $('recenter').onclick=resetView;
 surface.addEventListener('dblclick',e=>{if(!e.target.closest('.chunk'))resetView()});
 // Only when the surface itself has focus; a focused cell keeps the arrow keys
@@ -1697,7 +1713,7 @@ function render(){
   const p=chosen(), events=s.step.events||[];
   const ev=events.map(e=>e.text).filter(Boolean).join(' · ');
   const delta=s.used-(state.model.states[state.index-1]?.used||0);
-  $('status').textContent=state.selected?'选中区间':'本步变化';
+  $('status').textContent=state.selected?'选中区间':s.step.objectsOmitted?'部分对象已省略':'本步变化';
   $('event').textContent=state.selected?label(p):ev||'到达第 '+eventLine()+' 行';
   $('event').title=$('event').textContent;
   const transfer=p?.target!=null?s.objects.get(p.target):null;
@@ -1723,28 +1739,39 @@ function clearTrace(text){
   arrows.replaceChildren();
   updateMarkup(outside,'');
   grid.replaceChildren();
-  Object.assign(state,{model:null,trace:null,selected:null,index:0,link:null,
+  Object.assign(state,{model:null,trace:null,space:null,cells:null,referenceColors:null,selected:null,index:0,link:null,
     view:{x:0,y:0,z:1,auto:true}});
   $('ticks').replaceChildren();
   $('empty').textContent=text;
   $('details').hidden=true;
   render();
 }
-function loadTrace(trace,index=0,link=null) {
+function prepareTrace(trace) {
   const model=Memory.create(trace);
+  return {trace,model,referenceColors:referenceColors(model.states),space:addressSpace(model)};
+}
+function loadTrace(trace,index=0,link=null) {
+  applyTrace(prepareTrace(trace),index,link);
+}
+function truncationNotice(meta) {
+  if(!meta.truncated)return '';
+  if(meta.truncationReason==='max-objects')return '达到对象上限，部分对象已省略';
+  if(meta.truncationReason==='timeout')return '追踪超时'+(meta.timeoutSeconds?'（限制 '+meta.timeoutSeconds+' 秒）':'')+'，已截断';
+  return '追踪已截断';
+}
+function applyTrace(candidate,index=0,link=null) {
+  const {trace,model}=candidate;
   colors.data=model.meta.language==='python'?'全局区':model.meta.language==='javascript'?'全局环境':'静态区';
   routeSignature=undefined;
-  state.referenceColors=referenceColors(model.states);
-  state.space=addressSpace(model);
   pause();
-  Object.assign(state,{trace,model,selected:null,link,dirty:false,
+  Object.assign(state,candidate,{selected:null,link,dirty:false,
     view:{x:0,y:0,z:1,auto:true},
     index:Math.min(Math.max(0,index),trace.steps.length-1)});
   const m=model.meta,language=m.language;
   if(!ide) {
     $('filename').textContent=(m.mainClass||'source')+(language==='java'?'.java':'');
     $('title').textContent=m.mainClass||'内存回放';
-    $('runtime').textContent=(langName[language]||language||'')+' · '+(m.adapter||'Trace');
+    $('runtime').textContent=[langName[language]||language,m.adapter||'Trace',truncationNotice(m)].filter(Boolean).join(' · ');
     document.title='MemViz · '+$('title').textContent;
     $('edit').hidden=!['java','python'].includes(language);
   }
@@ -1771,25 +1798,32 @@ $('share').onclick=()=>{
     '已复制本机链接。发给其他人时，请从源码栏菜单下载独立回放网页。':'已复制当前步骤的回放链接');
 };
 $('open').onclick=()=>{$('options').open=false;$('file').click()};
+let fileRead=0;
 $('file').onchange=async e=>{
   const file=e.target.files[0];
   if(!file)return;
+  e.target.value='';
+  const requestId=++fileRead,revision=state.revision;
   try{
-    const revision=state.revision;
-    const trace=JSON.parse(await file.text());
-    if(revision!==state.revision||state.running)return;
+    const text=await file.text();
+    if(requestId!==fileRead||revision!==state.revision||state.running)return;
+    const trace=JSON.parse(text);
+    if(ide&&!['java','python'].includes(trace?.meta?.language))
+      throw Error('请从只读回放页打开这种语言的追踪文件。');
+    // Validate and build first. Invalid input and cancelled replacements must
+    // leave the language, draft, playback, selection and share URL intact.
+    const candidate=prepareTrace(trace);
     if(ide){
-      if(!['java','python'].includes(trace.meta.language))throw Error('请从只读回放页打开这种语言的追踪文件。');
+      if(state.dirty&&!confirm('打开追踪文件会替换你的代码，继续吗？'))return;
       state.revision++;
       state.example='';
       setLanguage(trace.meta.language);
       $('example').value='';
       $('filename').textContent=file.name;
     }
-    loadTrace(trace);
-    if(ide)message('已载入 '+file.name+' · '+numSteps()+' 步');
-  }catch(err){toast(err.message)}
-  e.target.value='';
+    applyTrace(candidate);
+    if(ide)message(['已载入 '+file.name,numSteps()+' 步',truncationNotice(trace.meta)].filter(Boolean).join(' · '));
+  }catch(err){if(requestId===fileRead)toast(err.message)}
 };
 $('save').onclick=()=>{
   if(!state.trace)return;
@@ -1905,9 +1939,7 @@ async function run(){
     state.example=$('example').value;
     state.dirty=!state.example;
     if(!state.example)$('filename').textContent=state.language==='java'?trace.meta.mainClass+'.java':'main.py';
-    const outcome=result.truncationReason==='timeout'
-      ? '追踪超时（限制 '+trace.meta.timeoutSeconds+' 秒），已截断'
-      : result.truncated?'追踪已截断':'运行成功';
+    const outcome=truncationNotice(trace.meta)||'运行成功';
     message([outcome+' · '+numSteps()+' 步 · '+(result.durationMs/1000).toFixed(2)+' s',
       result.stdout,result.stderr].filter(Boolean).join('\n'));
     if(numSteps()>1)play();

@@ -89,6 +89,7 @@ memviz-adapter-<lang> --source <源文件> --out <trace.json> [其他语言专�
 | `primitive` | `{ "kind": "primitive", "type": "int", "value": "42" }` | `value` 用字符串，避免精度 / 格式化问题 |
 | `ref` | `{ "kind": "ref", "type": "User", "id": "41", "display": "User" }` | `id` 必须是 `heap[].id` 中存在的稳定逻辑 ID；`display` 可选 |
 | `null` / 空引用 | `{ "kind": "null" }` | Python `None`、JS `null` 等 |
+| `omitted` / 省略值 | `{ "kind": "primitive", "type": "omitted", "value": "…" }` | 对象预算不足时占位，已展开对象的别名仍使用原有 `ref` |
 
 ### HeapObject
 
@@ -119,15 +120,18 @@ memviz-adapter-<lang> --source <源文件> --out <trace.json> [其他语言专�
 
 1. `meta.stepCount === steps.length`；`meta.truncated` 标明是否因达到上限截断。
 2. 若提供调用栈，`frames[0]` 为栈顶。仅展示全局变量或对象时，调用栈可以省略。
-3. 每个 `ref` 的 `id` 要么出现在同一步 `heap` 中，要么该对象已在更早的帧中出现（可达性由 adapter 负责，遍历覆盖栈帧 locals / `this`、静态字段、对象字段和数组元素）。
+3. 新生成的轨迹中，每个 `ref` 的 `id` 必须能在同一步的堆中找到。可达性遍历覆盖栈帧 locals / `this`、静态字段、对象字段和数组元素。旧轨迹中无法还原的引用按未知字节显示。
 4. `meta.config.typeBytes` 的单位为字节。字节视图优先使用其中的宽度，再按常见类型宽度或引用宽度回退。
 5. 步数、单步对象数、数组元素数、字段数应有上限（当前 Java adapter 默认 400 步 / 200 对象 / 100 元素 / 40 字段），避免 trace 过大。
+
+每步在所有根之间按对象编号去重。恰好达到上限且没有遗漏时，轨迹仍是完整的。超出对象预算时，受影响的步骤写入 `objectsOmitted: true`，轨迹使用 `meta.truncated: true` 和 `truncationReason: "max-objects"`。程序继续运行，保留正常输出与退出状态。若随后达到时间或步数上限，轨迹的截断原因以中止原因为准。当前步省略对象时不推断回收，前一步省略对象时不推断新建。
 
 ## 3. 当前 Java adapter（示例实现）
 
 - 位置：`adapters/java/src/memviz/`（`Tracer`、`Snapshotter`、`Json` 等，无第三方依赖）。
 - 采集：JDK JDI（JDWP attach、`MethodEntry` 后 `StepRequest(STEP_LINE, STEP_INTO)`、快照 `locals / this` + 可达堆图 + 静态字段、前后快照 diff）。
 - 配置：执行 `java -XX:+PrintFlagsFinal -version`（与目标相同参数）读取 `UseCompressedOops / UseCompressedClassPointers / ObjectAlignmentInBytes` 后写入 `meta.config`。
+- 追踪器根据本次编译生成的类名，查找同一类加载器中已准备好的类。即使辅助类没有活动栈帧，每步仍重新读取它的静态字段。普通引用压缩和类指针压缩分别按实际 JVM 标志计算。
 - 运行：`./scripts/run.sh <示例>`（编译 adapter → 采集 `out/trace-*.json` → `viewer/build-preview.mjs` 生成自包含预览）。
 
 ### 当前 Python adapter（基础版，已实现）
@@ -135,6 +139,7 @@ memviz-adapter-<lang> --source <源文件> --out <trace.json> [其他语言专�
 - 位置：`adapters/python/memviz_py_adapter.py`（仅标准库，Python 3.10+）。
 - 采集：`sys.settrace` 的 `line` / `return` 事件（跳过类体帧），模块帧 + 用户函数帧一起入栈帧列表；局部变量取 `f_locals`（3.13 含闭包自由变量），模块级全局变量进静态区；从栈帧和全局变量递归收集 `str / list / tuple / dict / set / frozenset / __dict__ 实例 / __slots__ 实例 / 闭包函数`，循环引用安全；`return` 事件补齐逐帧弹栈（`return ... f(...)` 单行链也能看到逐层回收）。
 - 模块和函数退出前记录末行变化。字典字符串键保持原名，保留前缀会转义，其他键使用带类型的标签。集合排序使用类型和标签。闭包字段保留自由变量名。
+- 容器子类按内建存储读取，实例按原生字典和槽位读取。采集不会为展示列表而调用重写的切片方法。显式退出时，`SystemExit(None)` 和零码表示成功，非零整数保留目标退出码，字符串写入诊断并按 1 退出。
 - Python 字节模型按 8 B 表示引用和标量，帧头及对象头为 16 B，列表头为 32 B。
 - 运行：`./scripts/run-python.sh traverse|recursion|reference|closure|class` → `out/trace-py-*.json` + `out/preview-py-*.html`（5 个示例）。
 - 已知限制：单文件、主线程、仅源文件内帧；`int/float` 简化为 8B 原始值槽（CPython 里它们是对象）；`set` 元素顺序按排序展示、无集合语义顺序；不建模生成器帧、装饰器描述符内部；`id` 为首次出现顺序的逻辑 ID，不是真实地址；默认 400 步 / 200 对象 / 10 秒，超限置 `truncated: true`。
@@ -155,7 +160,8 @@ memviz-adapter-<lang> --source <源文件> --out <trace.json> [其他语言专�
 - 区域：`调用栈`（cols 3）、`堆`（cols 4）、`全局环境`（cols 1，顶层模块数据绑定；模块函数声明跳过）。
 - 配置：`cellBytes/pageBytes = getconf PAGESIZE`（回退 4096）、`cellUnit: "页"`；payload 字节：`referenceBytes 8`、`objectHeaderBytes 16`、`arrayHeaderBytes 32`、`frameHeaderBytes 16`、`objectAlignment 8`、`typeBytes {int:8, float:8, boolean:4, undefined:4, bigint:8, symbol:4}`（仅分页视图按示意格显示）。
 - 运行：`./scripts/run-js.sh traverse|reference`。
-- 已知限制：单文件 CommonJS 风格脚本；标准 Inspector 不暴露闭包环境（函数显示为堆对象）；普通对象跳过 getter，数组访问器保留占位；Map 键字符串化；主线程。
+- 支持单文件 CommonJS 主线程。标准 Inspector 不暴露闭包环境，函数显示为堆对象。普通对象跳过 getter，数组访问器保留占位。支持 `process.getBuiltinModule` 的 Node 版本会将 Proxy 保留为带编号的不透明对象，避免触发代理的反射回调。
+- Map 对象和函数键使用稳定编号，其他键使用可区分类型的标签。以 `[` 开头的字符串键会额外加一个 `[`，避免与保留标签冲突。
 
 ## 4. 接入新语言的建议顺序
 

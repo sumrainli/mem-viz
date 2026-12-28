@@ -26,6 +26,9 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Check committed previews before regenerating examples
+        run: node scripts/verify.mjs
+
       - name: Regenerate all examples (trace + preview)
         run: |
           ./scripts/run.sh ReferenceDemo
@@ -61,6 +64,7 @@ jobs:
       - name: Check adapter behavior on small programs
         run: |
           python3 scripts/test-adapters.py
+          node scripts/test-java.mjs
           node scripts/test-js.mjs
 
       - name: Verify traces, previews and viewer script
@@ -68,3 +72,9 @@ jobs:
 
       - name: Online IDE server integration test (local sandbox)
         run: node server/test.mjs
+
+      - name: Test both Docker runtimes with the default service deadlines
+        run: |
+          docker pull python:3.13-slim
+          docker pull eclipse-temurin:21-jdk-alpine
+          MEMVIZ_SANDBOX=docker node server/test.mjs

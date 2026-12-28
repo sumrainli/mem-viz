@@ -289,6 +289,7 @@ class TraceBuilder:
 
     def _admit(self, ctx):
         if len(ctx["records"]) >= self.max_objects:
+            ctx["objectsOmitted"] = True
             self.truncated = True
             self.truncation_reason = "max-objects"
             return False
@@ -443,7 +444,7 @@ class TraceBuilder:
         for oid in sorted(ctx["records"].keys(), key=lambda x: int(x)):
             if oid in ctx["records"] and len(heap) < self.max_objects:
                 heap.append(ctx["records"][oid])
-        return frames, heap, statics
+        return frames, heap, statics, ctx.get("objectsOmitted", False)
 
     # ------------------------------------------------------------ diff
 
@@ -496,6 +497,8 @@ class TraceBuilder:
         for o in cur["heap"]:
             p = prev_heap.get(o["id"])
             if p is None:
+                if prev.get("objectsOmitted"):
+                    continue
                 evs.append(self._ev("new", "分配 %s #%s" % (o["type"], o["id"]), id=o["id"]))
                 continue
             if o.get("fields") is not None and p.get("fields") is not None:
@@ -528,7 +531,7 @@ class TraceBuilder:
                     evs.append(self._ev("field", "%s #%s 移除元素 [%d]（原 %s）" % (o["type"], o["id"], i, self._vt(oe[i])),
                                         id=o["id"], field=str(i), **{"from": self._vt(oe[i])}))
         for oid, o in prev_heap.items():
-            if oid not in cur_ids:
+            if not cur.get("objectsOmitted") and oid not in cur_ids:
                 evs.append(self._ev("gc", "对象 %s #%s 不再可达（可被回收）" % (o["type"], oid), id=oid))
 
         old_statics = prev.get("statics", {})
@@ -674,7 +677,7 @@ def run_trace(debugger):
                 stop_line = top.GetLineEntry().GetLine()
             except Exception:
                 stop_line = 0
-            frames, heap, statics = builder.snapshot(th, stop_line)
+            frames, heap, statics, omitted = builder.snapshot(th, stop_line)
             if frames:
                 cur = {
                     "line": frames[0]["line"] or stop_line,
@@ -684,6 +687,8 @@ def run_trace(debugger):
                     "heap": heap,
                     "statics": statics,
                 }
+                if omitted:
+                    cur["objectsOmitted"] = True
                 prev = builder.steps[-1] if builder.steps else None
                 if not (prev is not None and prev["line"] == cur["line"] and prev["frames"] == cur["frames"]
                         and prev["heap"] == cur["heap"] and prev["statics"] == cur["statics"]):

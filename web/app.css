@@ -463,7 +463,6 @@ summary::-webkit-details-marker {display:none}
   .timeline #rate {grid-column:3;grid-row:2}
 }
 @media (pointer:coarse) {
-  .surface {touch-action:pan-y}
   .themes button,#modes button,.timeline .icon,.keys .icon,.console button,
   #example,#language,#rate,summary,.partRow,.refs button,#outside button,.zoomer>* {min-height:44px;min-width:44px}
   .zoomer #recenter {min-width:56px}

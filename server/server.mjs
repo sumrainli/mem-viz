@@ -10,12 +10,11 @@ import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { runAdapter, sandboxMode, DEFAULT_IMAGES } from './sandbox.mjs';
+import { runAdapter, sandboxMode, DEFAULT_IMAGES, DATA_ROOT } from './sandbox.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DATA = path.join(ROOT, 'server', 'data');
-const TRACES = path.join(DATA, 'traces');
-const WORK = path.join(DATA, 'work');
+const TRACES = path.join(DATA_ROOT, 'traces');
+const WORK = path.join(DATA_ROOT, 'work');
 
 const MAX_BODY = 160 * 1024;
 const MAX_SOURCE = 80 * 1024;
@@ -100,16 +99,23 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
-    req.on('data', (chunk) => {
+    function collect(chunk) {
       size += chunk.length;
       if (size > MAX_BODY) {
+        // Stop retaining bytes. Destroying the socket here would also discard
+        // the HTTP 413 that handleRun is about to send.
+        chunks.length = 0;
+        req.off('data', collect);
+        req.resume();
         reject(Object.assign(new Error('请求体过大'), { status: 413 }));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
+    }
+    req.on('data', collect);
+    req.on('end', () => {
+      if (size <= MAX_BODY) resolve(Buffer.concat(chunks).toString('utf8'));
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
 }
@@ -187,6 +193,8 @@ async function handleRun(req, res) {
   try {
     body = await readBody(req);
   } catch (err) {
+    if (res.destroyed) return;
+    if (err.status === 413) res.setHeader('Connection', 'close');
     sendJson(res, err.status || 400, { ok: false, error: err.message || '读取请求失败' });
     return;
   }

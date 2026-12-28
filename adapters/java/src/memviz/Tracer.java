@@ -83,6 +83,7 @@ public class Tracer {
             System.exit(2);
         }
 
+        Snapshotter snapshotter = new Snapshotter(verbose, classesDir);
         int port;
         try (ServerSocket ss = new ServerSocket(0)) {
             port = ss.getLocalPort();
@@ -125,7 +126,6 @@ public class Tracer {
         EventQueue queue = vm.eventQueue();
         vm.resume();
 
-        Snapshotter snapshotter = new Snapshotter(verbose);
         List<Map<String, Object>> steps = new ArrayList<>();
         Snapshot prev = null;
         ReferenceType mainRt = null;
@@ -215,9 +215,15 @@ public class Tracer {
         regions.add(region("static", "bindings", "META", "元空间", 1));
         meta.put("regions", regions);
         meta.put("stepCount", steps.size());
-        meta.put("truncated", truncated);
+        // Reaching the object budget limits observation only. The debuggee
+        // must still finish normally, including its stdout and exit status.
+        boolean omitted = steps.stream().anyMatch(s -> Boolean.TRUE.equals(s.get("objectsOmitted")));
+        meta.put("truncated", truncated || omitted);
         if (truncated) meta.put("truncationReason", "max-steps");
-        else meta.put("exitCode", proc.exitValue());
+        else {
+            if (omitted) meta.put("truncationReason", "max-objects");
+            meta.put("exitCode", proc.exitValue());
+        }
         meta.put("source", source);
         meta.put("generatedAt", Instant.now().toString());
         Object maxMemory = vmConfig.remove("_maxMemoryBytes");
@@ -239,7 +245,7 @@ public class Tracer {
             System.err.println("目标程序退出码 " + proc.exitValue());
             System.exit(4);
         }
-        System.err.println("steps=" + steps.size() + " truncated=" + truncated + " -> " + outPath.toAbsolutePath());
+        System.err.println("steps=" + steps.size() + " truncated=" + meta.get("truncated") + " -> " + outPath.toAbsolutePath());
     }
 
     /**
@@ -290,7 +296,8 @@ public class Tracer {
 
         boolean is64 = "64".equals(System.getProperty("sun.arch.data.model"));
         boolean coops = !"false".equals(flags.getOrDefault("UseCompressedOops", is64 ? "true" : "false"));
-        boolean ccp = coops && !"false".equals(flags.getOrDefault("UseCompressedClassPointers", is64 ? "true" : "false"));
+        // A 64-bit JVM may compress class pointers even with ordinary oops disabled.
+        boolean ccp = !"false".equals(flags.getOrDefault("UseCompressedClassPointers", Boolean.toString(coops)));
         int align = 8;
         try {
             int a = Integer.parseInt(flags.getOrDefault("ObjectAlignmentInBytes", "8"));
@@ -361,6 +368,7 @@ public class Tracer {
         List<Map<String, Object>> heap = new ArrayList<>();
         for (HeapObj o : cur.heap.values()) heap.add(o.toMap());
         s.put("heap", heap);
+        if (cur.objectsOmitted) s.put("objectsOmitted", true);
 
         Map<String, Object> statics = new LinkedHashMap<>();
         for (Map.Entry<String, Val> e : cur.statics.entrySet()) {
@@ -419,6 +427,7 @@ public class Tracer {
             HeapObj o = e.getValue();
             HeapObj p = prev.heap.get(id);
             if (p == null) {
+                if (prev.objectsOmitted) continue;
                 Map<String, Object> extra = new LinkedHashMap<>();
                 extra.put("id", id);
                 evs.add(ev("new", "创建 " + o.type() + " #" + id, extra));
@@ -457,7 +466,7 @@ public class Tracer {
             }
         }
         for (Map.Entry<String, HeapObj> e : prev.heap.entrySet()) {
-            if (!cur.heap.containsKey(e.getKey())) {
+            if (!cur.objectsOmitted && !cur.heap.containsKey(e.getKey())) {
                 HeapObj o = e.getValue();
                 Map<String, Object> extra = new LinkedHashMap<>();
                 extra.put("id", e.getKey());
@@ -488,6 +497,8 @@ public class Tracer {
             Map<String, Object> prev = steps.get(k - 1);
             Map<String, Object> cur = steps.get(k);
             Map<String, Object> next = steps.get(k + 1);
+            if (prev.containsKey("objectsOmitted") || cur.containsKey("objectsOmitted")
+                    || next.containsKey("objectsOmitted")) continue;
             List<Map<String, Object>> curHeap = (List<Map<String, Object>>) cur.get("heap");
             List<Map<String, Object>> nextHeap = (List<Map<String, Object>>) next.get("heap");
             Set<String> prevIds = ids((List<Map<String, Object>>) prev.get("heap"));
@@ -497,7 +508,7 @@ public class Tracer {
                 String id = String.valueOf(o.get("id"));
                 if (!curIds.contains(id) && prevIds.contains(id)) bridged.add(id);
             }
-            if (bridged.isEmpty()) continue;
+            if (bridged.isEmpty() || curHeap.size() + bridged.size() > Snapshotter.MAX_OBJECTS) continue;
 
             List<Map<String, Object>> merged = new ArrayList<>();
             for (Map<String, Object> o : nextHeap) {

@@ -20,6 +20,14 @@ export const previews = {
   'trace-js-reference.json': 'preview-js-reference.html',
 };
 
+// Compare the player's JS and CSS too. Use the checked-in trace so that
+// regenerated timestamps and runtime object IDs cannot introduce noise.
+export function checkPreview(filename, trace, html) {
+  if (html.replace(/\r\n?/g,'\n') !== preview(trace)) {
+    throw new Error(filename+' is stale. Rebuild with node scripts/previews.mjs');
+  }
+}
+
 if (process.argv[1] && fs.existsSync(process.argv[1]) && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const out = new URL('../out/',import.meta.url);
   for (const [source,target] of Object.entries(previews)) {

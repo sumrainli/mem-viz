@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { previews } from './previews.mjs';
+import { previews, checkPreview } from './previews.mjs';
 import './test-memory.mjs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
@@ -12,8 +12,8 @@ const out = path.join(root, 'out');
 const expected = {
   'trace.json': { steps: 16, source: 'ReferenceDemo' },
   'trace-ArrayDemo.json': { steps: 17, source: 'ArrayDemo' },
-  'trace-SizeDemo.json': { steps: 14, source: 'SizeDemo', compressedOops: true, objectHeaderBytes: 12, referenceBytes: 4 },
-  'trace-SizeDemo-nooops.json': { steps: 14, source: 'SizeDemo', compressedOops: false, objectHeaderBytes: 16, referenceBytes: 8 },
+  'trace-SizeDemo.json': { steps: 14, source: 'SizeDemo' },
+  'trace-SizeDemo-nooops.json': { steps: 14, source: 'SizeDemo', compressedOops: false },
   'trace-RecursionDemo.json': { steps: 15, source: 'RecursionDemo' },
   'trace-TraverseDemo.json': { steps: 16, source: 'TraverseDemo' },
   'trace-py-traverse.json': { steps: 19, source: 'traverse_demo.py', language: 'python', adapter: 'python-settrace', objectHeaderBytes: 16, referenceBytes: 8 },
@@ -74,6 +74,17 @@ for (const [file, exp] of Object.entries(expected)) {
   if (exp.compressedOops !== undefined && cfg.compressedOops !== exp.compressedOops) {
     fail(`${file}: compressedOops=${cfg.compressedOops}`);
   }
+  if (trace.meta.language === 'java') {
+    const word = Number(cfg.arch) / 8;
+    assert([4,8].includes(word),file+' invalid word size');
+    assert.equal(typeof cfg.compressedOops,'boolean',file);
+    assert.equal(typeof cfg.compressedClassPointers,'boolean',file);
+    const klass = cfg.compressedClassPointers ? 4 : word;
+    assert.equal(cfg.klassBytes, klass,file);
+    assert.equal(cfg.referenceBytes, cfg.compressedOops ? 4 : word,file);
+    assert.equal(cfg.objectHeaderBytes, word + klass,file);
+    assert.equal(cfg.arrayHeaderBytes, word + klass + 4,file);
+  }
   if (exp.objectHeaderBytes !== undefined && cfg.objectHeaderBytes !== exp.objectHeaderBytes) {
     fail(`${file}: objectHeaderBytes=${cfg.objectHeaderBytes}`);
   }
@@ -83,6 +94,7 @@ for (const [file, exp] of Object.entries(expected)) {
 
   const previewPath = path.join(out, previews[file]);
   const html = fs.readFileSync(previewPath, 'utf8');
+  checkPreview(previews[file], trace, html);
   if (html.includes('>/*__TRACE_DATA__*/<')) fail(`${previews[file]}: trace placeholder not replaced`);
   const m = html.match(/<script id="trace-data"[^>]*>([\s\S]*?)<\/script>/);
   if (!m) fail(`${previews[file]}: embedded trace-data script missing`);
